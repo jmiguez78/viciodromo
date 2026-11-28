@@ -132,6 +132,7 @@ Se necesita Node.js 22 y `npm install`. La interfaz es HTML, CSS y JavaScript si
 | `npm run check`   | Sintaxis de todo el código, `import` de la interfaz y reglas de los estilos.                             |
 | `npm test`        | Pruebas automáticas del servidor, los módulos y las herramientas (`node:test`).                          |
 | `npm run test:ui` | Pruebas de interfaz con Playwright: pantallas, flujos, accesibilidad y capturas de referencia.           |
+| `npm run guias`   | Valida las guías de la comunidad (`guias/*.vicioguia.json`) y regenera `guias/index.json`.             |
 | `npm run verify`  | Todo lo anterior, como la integración continua. Conviene correrlo antes de etiquetar una versión.        |
 | `npm run format`  | Formatea el código con Prettier.                                                                         |
 | `npm run package` | Genera el instalador y el portable de Windows en `releases/`. Conserva sólo la versión actual y la anterior. |

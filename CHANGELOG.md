@@ -1,5 +1,58 @@
 # Registro de cambios
 
+## 0.49.0
+
+**Guías de pistas y soluciones, quinta parte: guías compartidas y Fandom.**
+
+- **Wikis de Fandom.** **Buscar en Fandom** encuentra la wiki del juego o de su saga (por ejemplo, la de _A Plague Tale_ para _Requiem_) y lee su licencia antes de ofrecer nada: sólo se descargan wikis CC BY-SA o CC BY; las NonCommercial se explican y se sugiere «Guardar página». Elegís las páginas que son guía y cada una se suma como tramos, con la wiki, la licencia y enlace al original. También aparece como **Probar en Fandom** cuando StrategyWiki no tiene el juego.
+- **Exportar e importar `.vicioguia.json`.** Las guías de licencia libre (StrategyWiki, Fandom o compartidas) se exportan con sus preguntas y pistas, manuales o armadas con IA, y con su atribución. **Importar archivo** acepta esos `.vicioguia.json`. Las copias personales (archivos propios y páginas guardadas) nunca se exportan.
+- **Guías de la comunidad.** Nuevo botón que busca en el catálogo del repositorio (carpeta `guias/`, por App ID de Steam, set de MAME o nombre) y descarga la guía con un clic. Cómo sumar una guía: `guias/README.md`; `npm run guias` valida las guías y regenera el índice.
+
+## 0.48.1
+
+**Guías para juegos que StrategyWiki no cubre.**
+
+- **Guardar página.** Una guía abierta en la ventana de guía (GameFAQs, IGN, guías de Steam o cualquier wiki) se guarda para leer sin conexión con **Guardar página** en la pestaña Guía o con **Ctrl+S** en esa ventana. Se toma sólo el texto de la guía, sin publicidad ni menús, y pasa por el mismo lector: tramos, «Acá estoy», antispoiler y pistas (manuales o con IA). Si la guía tiene varias páginas, cada una que guardes se suma como tramos nuevos de la misma guía. Es una copia personal: queda en esta PC y nunca se exporta.
+- **Aviso cuando StrategyWiki no tiene el juego.** En lugar de un mensaje suelto, la pestaña explica que esa wiki cubre sobre todo clásicos y arcade, y ofrece abrir GameFAQs en la ventana de guía para guardarla. Aparece también cuando la búsqueda nocturna ya sabe que no hay guía.
+- **Guía en el celular:** la sesión del QR se mantiene al abrirse desde la cámara (cookie `SameSite=Lax`) y, sin vincular, se muestra cómo volver a hacerlo.
+
+## 0.48.0
+
+**Guías de pistas y soluciones, cuarta parte: jugar con la guía al lado.**
+
+- **Ventana flotante siempre visible (1 pantalla).** Nueva ventana compacta por encima del juego con control de transparencia (35 % a 100 %) y aviso sobre pantalla completa exclusiva. Disponible también desde **Jugar ▾ → Jugar con ventana flotante** aun con un solo monitor.
+- **Atajos globales configurables.** Combinaciones personalizables para mostrar u ocultar la ventana flotante (`Ctrl+Alt+G`) o revelar la pista siguiente (`Ctrl+Alt+H`) sin sacar el foco del juego.
+- **Guía en el celular por código QR.** Micro-servidor efímero separado en la red local (apagado por defecto, con código QR propio, token de un solo uso canjeable por cookie de sesión y apagado automático al cerrar el juego).
+- **Inicio y modo sala.** La fila **Continuar** de Inicio muestra el tramo guardado y la cantidad de pistas vistas; en modo sala, la ficha suma **Guía y pistas** con navegación completa por mando (tramos con `LB`/`RB`, pistas y solución sin salir de la tele).
+
+## 0.47.0
+
+**Guías de pistas y soluciones, tercera parte: pistas escalonadas e IA opcional.**
+
+- **Modo Pistas por defecto.** Al abrir una guía sin conexión por primera vez se muestra el nivel **Pistas**; cambiar a **Solución** pide una confirmación breve (con opción de no volver a preguntar en ese juego) y recuerda tu elección.
+- **Pistas graduales.** Cada pregunta revela sus pistas de a una (**Ver pista 1**, **Otra pista**) y guarda cuántas viste. Al final, **Ver la respuesta** muestra el fragmento citado de la solución.
+- **Editor manual.** Podés agregar, editar o corregir preguntas, pistas y respuestas en cualquier tramo sin usar IA.
+- **IA opcional (con tu clave de Anthropic).** Si cargaste tu clave (reutiliza la de Novedades si ya existe, o podés cargar una en Guía): **Armar pistas con IA** convierte un tramo en preguntas graduales sin spoilers; **Preguntar sobre esta guía** responde primero con una pista y la cita de origen (solo sobre tramos desbloqueados, sin inventar); y **Traducir tramo** traduce tramos al español con **Ver original**. Incluye estimación de costo antes de pistear.
+
+## 0.46.0
+
+**Guías de pistas y soluciones, segunda parte: guías sin conexión y antispoiler.**
+
+- **StrategyWiki sin conexión.** Desde la pestaña **Guía**, buscá y descargá guías libres de StrategyWiki (CC BY-SA 4.0 / 3.0) para leerlas sin internet, divididas en tramos y con atribución visible, número de revisión y enlace al original.
+- **Importar archivos propios.** Importá guías en `.txt`, `.md` o `.html` que ya tengas en tu PC: detecta tramos por encabezados, subrayados o numeración de FAQs, y permite renombrar tramos o unir cortes con el anterior. Quedan sólo en tu equipo.
+- **Lector por tramos con búsqueda y antispoiler.** Índice lateral con búsqueda interna. Al marcar **«Acá estoy»** en un tramo, los tramos siguientes se muestran como `Tramo N` y quedan protegidos por confirmación breve (con opción de mostrar títulos o no volver a preguntar en ese juego).
+- **Biblioteca y búsqueda nocturna.** Nuevo filtro **Con guía** e insignia en la portada de los juegos con guía sin conexión; la búsqueda nocturna consulta en lotes qué juegos instalados tienen guía disponible en StrategyWiki sin descargarlas.
+
+## 0.45.0
+
+**Guías de pistas y soluciones, primera parte: la guía en la ficha.**
+
+- **Pestaña Guía** en la ficha de cada juego (PC y Arcade): reúne enlaces directos a **GameFAQs**, **Guías de Steam** (cuando el juego tiene App ID), **StrategyWiki**, **YouTube** e **IGN**. Viciódromo no copia guías con derechos reservados.
+- **Visor auxiliar aislado.** En la aplicación de escritorio, los enlaces pueden abrirse en una ventana propia de guía aislada (o en el navegador). Con dos monitores o más, la guía se abre en la otra pantalla para acompañar la partida.
+- **Jugar con la guía.** Con dos o más monitores, el desplegable **Jugar ▾** suma **Jugar con la guía**, que inicia el juego y abre la guía en el monitor acompañante sin quitarle el foco.
+- **«Acá estoy».** Cada juego guarda el tramo o capítulo donde vas para retomar después sin spoilers.
+- **Notas de partida por tramo.** Podés anotar códigos, trabas o pistas propias asociadas al tramo y adjuntar imágenes de **Tus capturas** (se amplían en la galería). Todo se guarda en `guides/progress.json`.
+
 ## 0.44.0
 
 **Novedades, cuarta parte: IGDB, avisos de Windows y traducción con IA.**
@@ -133,11 +186,11 @@ Tanda 1 del plan para liberar: el launcher encuentra los juegos de cualquier PC,
 
 ## 0.34.0
 
-- **Tus videos.** La pestaña **Tus capturas** suma los videos `.mp4` y `.webm` que graba Xbox Game Bar (Win + Alt + G o el botón del mando), con las mismas reglas que las capturas: por carpeta o por nombre de archivo, y los de MAME («MAME_ Kung-Fu Master (World) [kungfum] ….mp4») por el set. Cada miniatura muestra un cuadro del comienzo y la duración; el visor los reproduce con sus controles y las flechas adelantan o atrasan. Los videos se sirven por partes, así que uno de varios GB arranca enseguida y se puede adelantar sin leerlo entero. El resumen dice cuántas capturas y cuántos videos hay («5 capturas y 2 videos»). La fila de Inicio sigue mostrando sólo imágenes, para no abrir decenas de videos cada vez que se entra.
+- **Tus videos.** La pestaña **Tus capturas** suma los videos `.mp4` y `.webm` que graba Xbox Game Bar (Win + Alt + G o el botón del mando), con las mismas reglas que las capturas: por carpeta o por nombre de archivo, y los de MAME («MAME\_ Kung-Fu Master (World) [kungfum] ….mp4») por el set. Cada miniatura muestra un cuadro del comienzo y la duración; el visor los reproduce con sus controles y las flechas adelantan o atrasan. Los videos se sirven por partes, así que uno de varios GB arranca enseguida y se puede adelantar sin leerlo entero. El resumen dice cuántas capturas y cuántos videos hay («5 capturas y 2 videos»). La fila de Inicio sigue mostrando sólo imágenes, para no abrir decenas de videos cada vez que se entra.
 
 ## 0.33.1
 
-- **Capturas del botón del mando.** Las capturas de Xbox Game Bar (también las del botón de captura del mando compatible con Xbox) se buscan en la carpeta «Capturas» de Windows aunque se haya movido a otra unidad (por ejemplo, `E:\Videos`), y ahora se leen también los archivos sueltos de `Videos` y las subcarpetas armadas a mano, hasta tres niveles. Una subcarpeta con el nombre del juego le da todas sus imágenes; si tiene otro nombre («Expedition 33»), cada archivo se asocia por el suyo («Clair Obscur_ Expedition 33 …»). Los `.jxr` (HDR) se ignoran porque Game Bar guarda al lado una copia `.png`.
+- **Capturas del botón del mando.** Las capturas de Xbox Game Bar (también las del botón de captura del mando compatible con Xbox) se buscan en la carpeta «Capturas» de Windows aunque se haya movido a otra unidad (por ejemplo, `E:\Videos`), y ahora se leen también los archivos sueltos de `Videos` y las subcarpetas armadas a mano, hasta tres niveles. Una subcarpeta con el nombre del juego le da todas sus imágenes; si tiene otro nombre («Expedition 33»), cada archivo se asocia por el suyo («Clair Obscur\_ Expedition 33 …»). Los `.jxr` (HDR) se ignoran porque Game Bar guarda al lado una copia `.png`.
 - **Búsqueda nocturna: la causa real.** El script de desarrollo `tools/register-nightly-index.ps1` creaba la tarea con el mismo nombre que la aplicación y la reemplazaba: el índice de las 3:00 se guardaba en `data/` del proyecto y el launcher no veía los juegos nuevos. Ahora el script usa otro nombre, y la 0.33.0 ya reprograma la tarea de la aplicación al abrirse.
 
 ## 0.33.0

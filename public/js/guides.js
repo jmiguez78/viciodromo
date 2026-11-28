@@ -622,6 +622,13 @@ function countOccurrences(text, query) {
   return count;
 }
 
+// Origen de una guía en una línea: StrategyWiki, el sitio de una página guardada o el nombre del archivo.
+function guideSourceLabel(source) {
+  if (source?.type === 'strategywiki') return 'StrategyWiki';
+  if (source?.type === 'web') return source.site || 'página guardada';
+  return source?.filename || 'Archivo';
+}
+
 function originLabel(origin, edited, sourceType) {
   if (origin === 'ai') {
     const base = edited ? 'Pistas armadas con IA (editadas)' : 'Pistas armadas con IA';
@@ -899,9 +906,66 @@ export async function loadGuideTab(panel, game) {
     renderNotes();
   };
 
+  const onSavedFromViewer = () => {
+    if (!root.isConnected) return window.removeEventListener('gml-guides-changed', onSavedFromViewer);
+    reloadTab().catch(() => {});
+  };
+  window.addEventListener('gml-guides-changed', onSavedFromViewer);
+
   // ── 1. Guía sin conexión (StrategyWiki, archivos propios, pistas escalonadas e IA opcional) ──
   const offlineCard = document.createElement('section');
   offlineCard.className = 'guide-card guide-offline-card';
+
+  // StrategyWiki cubre sobre todo clásicos: para juegos recientes se explica el porqué y se ofrecen los otros caminos.
+  function wikiMissingNotice() {
+    const p = document.createElement('p');
+    p.className = 'guide-wiki-missing';
+    p.textContent =
+      'StrategyWiki no tiene una guía de «' +
+      game.name +
+      '». Es habitual en juegos recientes: esa wiki cubre sobre todo clásicos y arcade.';
+    const next = document.createElement('p');
+    next.className = 'helper-text';
+    const actions = document.createElement('div');
+    actions.className = 'guide-wiki-missing-actions';
+    const gamefaqs = (data.links || []).find((link) => link.id === 'gamefaqs');
+    if (data.viewerSupported && gamefaqs) {
+      next.textContent =
+        'Abrí una guía de GameFAQs o IGN en la ventana de guía y guardala con «Guardar página» o Ctrl+S: queda en esta PC, por tramos, con antispoiler y pistas. Si la guía tiene varias páginas, guardá cada una y se suman.';
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'button small primary';
+      open.innerHTML = icon('monitor') + '<span>Buscar en GameFAQs</span>';
+      open.onclick = () => openGuideForGame(game, { url: gamefaqs.url });
+      actions.append(open);
+    } else {
+      next.textContent = 'Podés importar una guía que tengas guardada (.txt, .md o .html) o usar los enlaces de abajo.';
+    }
+    return [p, next, actions];
+  }
+
+  async function saveViewerPage(button) {
+    button.disabled = true;
+    try {
+      const res = await request('/api/guides/viewer/save', jsonRequest('POST', { key: game.key }));
+      await loadGuideSummary();
+      await reloadTab();
+      if (res.saved?.already) notify('Esa página ya estaba guardada en «' + res.saved.title + '».', { type: 'info' });
+      else
+        notify(
+          'Página guardada en «' +
+            res.saved.title +
+            '»: ' +
+            res.saved.added +
+            (res.saved.added === 1 ? ' tramo nuevo.' : ' tramos nuevos.'),
+          { type: 'success' }
+        );
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      button.disabled = false;
+    }
+  }
 
   function renderOfflineSection() {
     offlineCard.replaceChildren();
@@ -914,7 +978,9 @@ export async function loadGuideTab(panel, game) {
     hint.className = 'helper-text';
     hint.textContent = data.activeGuide
       ? 'Elegí entre Pistas graduales o Solución completa por tramo, sin spoilers.'
-      : 'Descargá una guía libre de StrategyWiki o importá un archivo propio (.txt, .md, .html).';
+      : data.viewerSupported
+        ? 'Descargá una guía libre de StrategyWiki, guardá una página abierta en la ventana de guía (Ctrl+S) o importá un archivo propio.'
+        : 'Descargá una guía libre de StrategyWiki o importá un archivo propio (.txt, .md, .html).';
     titleWrap.append(title, hint);
 
     const toolbar = document.createElement('div');
@@ -927,11 +993,7 @@ export async function loadGuideTab(panel, game) {
       data.guides.forEach((item) => {
         const opt = document.createElement('option');
         opt.value = item.id;
-        opt.textContent =
-          item.title +
-          ' (' +
-          (item.source?.type === 'strategywiki' ? 'StrategyWiki' : item.source?.filename || 'Archivo') +
-          ')';
+        opt.textContent = item.title + ' (' + guideSourceLabel(item.source) + ')';
         opt.selected = item.id === data.activeGuide?.id;
         select.append(opt);
       });
@@ -1005,6 +1067,16 @@ export async function loadGuideTab(panel, game) {
     importBtn.onclick = () => fileInput.click();
     toolbar.append(importBtn, fileInput);
 
+    if (data.viewerSupported) {
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'button small guide-save-page';
+      saveBtn.innerHTML = icon('download') + '<span>Guardar página</span>';
+      saveBtn.title = 'Guarda la página abierta en la ventana de guía (también con Ctrl+S en esa ventana)';
+      saveBtn.onclick = () => saveViewerPage(saveBtn);
+      toolbar.append(saveBtn);
+    }
+
     if (data.activeGuide) {
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -1061,12 +1133,13 @@ export async function loadGuideTab(panel, game) {
         };
         box.append(p, dl);
       } else {
-        const p = document.createElement('p');
-        p.className = 'helper-text';
-        p.textContent =
-          'No encontramos una guía para este juego en StrategyWiki. Podés importar un archivo propio o usar los enlaces de abajo.';
-        box.append(p);
+        box.append(...wikiMissingNotice());
       }
+      offlineCard.append(box);
+    } else if (!data.activeGuide && data.availability && data.availability.available === false) {
+      const box = document.createElement('div');
+      box.className = 'guide-wiki-result';
+      box.append(...wikiMissingNotice());
       offlineCard.append(box);
     }
 
@@ -1902,6 +1975,23 @@ export async function loadGuideTab(panel, game) {
             link.textContent = 'Ver original';
             attribution.append(link);
           }
+        } else if (src.type === 'web') {
+          const section = data.activeGuide.sections.find((item) => item.id === selectedSectionId);
+          attribution.append(
+            document.createTextNode(
+              'Fuente: ' +
+                (src.site || 'página web') +
+                ' · Copia personal guardada el ' +
+                (src.retrievedAt || '') +
+                ' (se queda en esta PC) · '
+            )
+          );
+          const link = document.createElement('a');
+          link.href = section?.page || src.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = 'Ver original';
+          attribution.append(link);
         } else {
           attribution.textContent =
             'Fuente: archivo propio (' + (src.filename || 'local') + ') · Uso personal (se queda en esta PC).';

@@ -13,7 +13,7 @@ import {
   downloadStrategyWikiGuide,
   searchStrategyWiki
 } from './guide-sources/strategywiki.mjs';
-import { importGuideFile } from './guide-import.mjs';
+import { importGuideFile, importSavedPage } from './guide-import.mjs';
 import {
   askAboutGuide,
   cleanQuestion,
@@ -673,6 +673,26 @@ export function createGuides({
     return { meta, ...(await forGame(game)) };
   }
 
+  // Página guardada desde la ventana de guía (0.48.1): las páginas de una misma guía se suman como tramos nuevos.
+  async function savePage(game, page) {
+    let result;
+    try {
+      const probe = importSavedPage({ page, gameKey: game.key, now });
+      const existing = await readItem(probe.guide.id).catch(() => null);
+      result = existing?.gameKey === game.key ? importSavedPage({ page, gameKey: game.key, existing, now }) : probe;
+    } catch (error) {
+      throw badRequest(error.message);
+    }
+    if (!result.already) {
+      await saveGuideItem(result.guide);
+      log('info', 'guias', `Página guardada (${result.guide.source.site}) para ${game.key}: +${result.added} tramos`);
+    }
+    return {
+      saved: { added: result.added, already: result.already, title: result.guide.title },
+      ...(await forGame(game))
+    };
+  }
+
   async function deleteGuide(gameKey, guideId) {
     const targetPath = itemPath(guideId);
     const idx = await readIndex();
@@ -957,6 +977,7 @@ export function createGuides({
     searchStrategyWikiForGame,
     downloadStrategyWiki,
     importFile,
+    savePage,
     deleteGuide,
     editSection,
     getQuestion,

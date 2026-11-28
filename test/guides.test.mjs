@@ -13,7 +13,14 @@ import {
   pickSearchMatch
 } from '../src/guide-sources/strategywiki.mjs';
 import { htmlToMarkdown, splitHtmlIntoSections, stripUnsafe } from '../src/guide-sanitize.mjs';
-import { detectMarkdownSections, detectTxtSections, importGuideFile } from '../src/guide-import.mjs';
+import {
+  cleanPageTitle,
+  detectMarkdownSections,
+  detectTxtSections,
+  importGuideFile,
+  importSavedPage,
+  savedPageGroup
+} from '../src/guide-import.mjs';
 import {
   applyAntiSpoiler,
   cleanCaptureIds,
@@ -890,5 +897,127 @@ test('API Fase 4: endpoints HTTP de acompañante, overlay y servidor LAN', async
   } finally {
     f4Server.closeAllConnections?.();
     await new Promise((resolve) => f4Server.close(resolve));
+  }
+});
+
+test('0.48.1: las páginas guardadas de una misma guía se agrupan y se suman como tramos', () => {
+  assert.equal(
+    savedPageGroup('https://gamefaqs.gamespot.com/pc/123-control/faqs/80123/chapter-2?page=1'),
+    'gamefaqs.gamespot.com/pc/123-control/faqs/80123'
+  );
+  assert.equal(
+    savedPageGroup('https://www.ign.com/wikis/control-resonant/Walkthrough'),
+    'ign.com/wikis/control-resonant'
+  );
+  assert.equal(savedPageGroup('http://example.com/guia'), null);
+  assert.equal(cleanPageTitle('Control Resonant Walkthrough - PC - GameFAQs'), 'Control Resonant Walkthrough - PC');
+
+  const first = importSavedPage({
+    page: {
+      url: 'https://gamefaqs.gamespot.com/pc/1-a/faqs/9/chapter-1',
+      title: 'A Walkthrough - GameFAQs',
+      kind: 'html',
+      content:
+        '<div><h2>El puente</h2><p>' +
+        'Cruzá con cuidado. '.repeat(6) +
+        '</p><h2>La torre</h2><p>' +
+        'Subí la escalera. '.repeat(6) +
+        '</p><script>alert(1)</script></div>'
+    },
+    gameKey: 'steam:1',
+    now: () => Date.parse('2026-11-28T12:00:00Z')
+  });
+  assert.equal(first.added, 2);
+  assert.match(first.guide.id, /^web-[0-9a-f]{12}$/);
+  assert.equal(first.guide.title, 'A Walkthrough');
+  assert.equal(first.guide.source.type, 'web');
+  assert.equal(first.guide.source.site, 'gamefaqs.gamespot.com');
+  assert.deepEqual(
+    first.guide.sections.map((s) => s.id),
+    ['s01', 's02']
+  );
+  assert.ok(!first.guide.sections.some((s) => s.solution.includes('alert')));
+
+  const second = importSavedPage({
+    page: {
+      url: 'https://gamefaqs.gamespot.com/pc/1-a/faqs/9/chapter-2',
+      title: 'Chapter 2 - GameFAQs',
+      heading: 'Capítulo 2',
+      kind: 'txt',
+      content: 'Seguí por el pasillo norte hasta encontrar la palanca roja y bajala dos veces.'
+    },
+    gameKey: 'steam:1',
+    existing: first.guide
+  });
+  assert.equal(second.guide.id, first.guide.id);
+  assert.equal(second.added, 1);
+  assert.deepEqual(
+    second.guide.sections.map((s) => s.id + ':' + s.title),
+    ['s01:El puente', 's02:La torre', 's03:Capítulo 2']
+  );
+  assert.equal(second.guide.source.pages.length, 2);
+
+  const again = importSavedPage({
+    page: {
+      ...second.guide.sections[2],
+      url: 'https://gamefaqs.gamespot.com/pc/1-a/faqs/9/chapter-2',
+      kind: 'txt',
+      content: 'x y z'
+    },
+    gameKey: 'steam:1',
+    existing: second.guide
+  });
+  assert.equal(again.already, true);
+  assert.throws(
+    () =>
+      importSavedPage({ page: { url: 'https://ign.com/wikis/x', kind: 'html', content: '  ' }, gameKey: 'steam:1' }),
+    /vacía/
+  );
+});
+
+test('0.48.1: POST /api/guides/viewer/save guarda la página de la ventana de guía para su juego', async () => {
+  const game = catalog.games[0];
+  let page = null;
+  const viewerServer = createServer({
+    openGuideWindow: async () => true,
+    captureGuideWindow: async () => page
+  });
+  await new Promise((resolve) => viewerServer.listen(0, '127.0.0.1', resolve));
+  const viewerBase = `http://127.0.0.1:${viewerServer.address().port}`;
+  const save = (body = {}) =>
+    fetch(`${viewerBase}/api/guides/viewer/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  try {
+    const empty = await save({ key: game.key });
+    assert.equal(empty.status, 400);
+
+    page = {
+      gameKey: game.key,
+      url: 'https://www.ign.com/wikis/chrono-trigger/Walkthrough',
+      title: 'Walkthrough - Chrono Trigger Wiki Guide - IGN',
+      heading: 'Walkthrough',
+      kind: 'html',
+      content: '<article><h2>Truce</h2><p>' + 'Hablá con Lucca en la feria. '.repeat(5) + '</p></article>'
+    };
+    const res = await save();
+    assert.equal(res.status, 201);
+    const data = await res.json();
+    assert.equal(data.saved.added, 1);
+    assert.equal(data.activeGuide.source.type, 'web');
+    assert.equal(data.activeGuide.sections[0].title, 'Truce');
+
+    const repeated = await save({ key: game.key }).then((r) => r.json());
+    assert.equal(repeated.saved.already, true);
+
+    await fetch(
+      `${viewerBase}/api/guides/game/${encodeURIComponent(game.key)}/items/${encodeURIComponent(data.activeGuide.id)}`,
+      { method: 'DELETE' }
+    );
+  } finally {
+    viewerServer.closeAllConnections?.();
+    await new Promise((resolve) => viewerServer.close(resolve));
   }
 });

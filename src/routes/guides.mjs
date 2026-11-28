@@ -100,6 +100,19 @@ export function guidesRoutes(router, d) {
     }
   });
 
+  // Guarda la página abierta en la ventana de guía como guía sin conexión (copia personal, 0.48.1).
+  router.post('/api/guides/viewer/save', async ({ body }) => {
+    if (!d.captureGuideViewer) throw badRequest('Guardar páginas funciona en la aplicación de escritorio.');
+    const payload = await body();
+    const page = await d.captureGuideViewer();
+    if (!page) throw badRequest('Abrí primero una guía en la ventana de guía y esperá a que cargue.');
+    const key = typeof payload.key === 'string' && payload.key ? payload.key : page.gameKey;
+    const game = key ? await d.findGame(key) : null;
+    if (!game)
+      throw notFound('No se sabe a qué juego corresponde la ventana de guía: abrila desde la ficha del juego.');
+    return withStatus(201, await d.guides.savePage(game, page));
+  });
+
   router.post('/api/guides/game/:key/import', async ({ params, body }) => {
     const game = await d.findGame(params.key);
     if (!game) throw notFound('Juego no encontrado.');

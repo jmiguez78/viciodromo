@@ -867,6 +867,8 @@ export function createServer({
   onNews,
   // Visor auxiliar aislado para abrir guías externas (sólo en Electron).
   openGuideWindow = null,
+  // Lee la página abierta en el visor auxiliar ({ gameKey, url, title, heading, kind, content }) para guardarla.
+  captureGuideWindow = null,
   // Ventana flotante compacta y atajos globales para leer guías en una sola pantalla (sólo en Electron).
   openGuideOverlay = null,
   closeGuideOverlay = null,
@@ -1065,6 +1067,7 @@ export function createServer({
     ai,
     guides,
     guideViewerSupported: Boolean(openGuideWindow),
+    captureGuideViewer: captureGuideWindow,
     async companionDisplayFor(game, once = null) {
       const list = await connectedDisplays();
       if (!displayHelper.supported || list.length < 2) return null;
@@ -1076,7 +1079,7 @@ export function createServer({
       const chosen = display ? findDisplay(list, display) : await deps.companionDisplayFor(game);
       const ref = chosen ? { id: chosen.id, name: chosen.name, bounds: chosen.bounds } : null;
       if (openGuideWindow) {
-        await openGuideWindow({ url, title: game.name, display: ref, inactive });
+        await openGuideWindow({ url, title: game.name, display: ref, inactive, gameKey: game.key });
         return {
           ok: true,
           opened: 'viewer',

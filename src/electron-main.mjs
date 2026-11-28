@@ -24,6 +24,8 @@ let server;
 let serverOrigin = '';
 let window;
 let guideWindow = null;
+// Juego de la guía abierta en el visor auxiliar: «Guardar página» y Ctrl+S la guardan para ese juego.
+let guideWindowGameKey = null;
 let guideOverlayWindow = null;
 let guideOverlayKey = null;
 let guideSessionHardened = false;
@@ -250,8 +252,9 @@ function identifyDisplays(items) {
 }
 const GUIDE_URL = /^https:\/\//i;
 // Visor auxiliar aislado para guías externas (GameFAQs, Steam, YouTube, IGN): sin acceso a 127.0.0.1 ni a Node.
-function openGuideWindow({ url, title, display, inactive = false } = {}) {
+function openGuideWindow({ url, title, display, inactive = false, gameKey = null } = {}) {
   if (!GUIDE_URL.test(String(url ?? ''))) return false;
+  if (gameKey) guideWindowGameKey = gameKey;
   const all = screen.getAllDisplays();
   const targetDisplay = (display?.id && all.find((item) => String(item.id) === String(display.id))) || null;
   const area = (targetDisplay ?? screen.getPrimaryDisplay()).workArea;
@@ -306,6 +309,12 @@ function openGuideWindow({ url, title, display, inactive = false } = {}) {
     }
   });
   guideWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  // Ctrl+S guarda la página para leerla sin conexión (copia personal, como guardarla desde el navegador).
+  guideWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.key.toLowerCase() !== 's') return;
+    event.preventDefault();
+    saveGuideFromViewer();
+  });
   guideWindow.webContents.on('will-navigate', (event, nextUrl) => {
     if (!GUIDE_URL.test(nextUrl)) event.preventDefault();
   });
@@ -320,9 +329,74 @@ function openGuideWindow({ url, title, display, inactive = false } = {}) {
   });
   guideWindow.on('closed', () => {
     guideWindow = null;
+    guideWindowGameKey = null;
   });
   guideWindow.loadURL(url).catch(() => {});
   return true;
+}
+
+// Toma el contenido principal de la página abierta en el visor: la guía de GameFAQs (texto plano en <pre> o con
+// formato), el artículo de IGN o de una wiki; sin publicidad, menús ni scripts. No toca la página.
+const CAPTURE_GUIDE_PAGE = `(() => {
+  const pickers = ['#faqtext', '.ffaq', '#faqwrap', '.faqtext', '#mw-content-text', '.wiki-html', '[data-cy="wiki-content"]',
+    '.guide', 'article', 'main', '[role="main"]', '#content'];
+  let root = null;
+  for (const selector of pickers) {
+    const el = document.querySelector(selector);
+    if (el && (el.innerText || '').trim().length > 400) { root = el; break; }
+  }
+  root = root || document.body;
+  const heading = (document.querySelector('h1') || {}).innerText || '';
+  const total = (root.innerText || '').length || 1;
+  const preText = [...root.querySelectorAll('pre')].map((pre) => pre.innerText).join('\\n\\n');
+  if (preText.length > total * 0.6) return { kind: 'txt', title: document.title, heading, content: preText };
+  const clone = root.cloneNode(true);
+  clone.querySelectorAll('script, style, noscript, iframe, form, nav, aside, footer, svg, button, .ad, .ads, .advert').forEach((n) => n.remove());
+  return { kind: 'html', title: document.title, heading, content: clone.outerHTML };
+})()`;
+
+async function captureGuideWindow() {
+  if (!guideWindow || guideWindow.isDestroyed()) return null;
+  const url = guideWindow.webContents.getURL();
+  if (!GUIDE_URL.test(url) || guideWindow.webContents.isLoading()) return null;
+  const page = await guideWindow.webContents.executeJavaScript(CAPTURE_GUIDE_PAGE, true).catch(() => null);
+  if (!page?.content) return null;
+  return {
+    gameKey: guideWindowGameKey,
+    url,
+    title: String(page.title || ''),
+    heading: String(page.heading || ''),
+    kind: page.kind === 'txt' ? 'txt' : 'html',
+    content: String(page.content)
+  };
+}
+
+// Ctrl+S en la ventana de guía: guarda la página y avisa con una notificación de Windows.
+async function saveGuideFromViewer() {
+  if (!serverOrigin) return;
+  let text;
+  try {
+    const res = await fetch(`${serverOrigin}/api/guides/viewer/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) text = data.error || 'No se pudo guardar la página.';
+    else if (data.saved?.already) text = 'Esa página ya estaba guardada en «' + data.saved.title + '».';
+    else
+      text = `Guardada en «${data.saved?.title}»: ${data.saved?.added} tramo${data.saved?.added === 1 ? '' : 's'} nuevo${data.saved?.added === 1 ? '' : 's'}.`;
+    window?.webContents.executeJavaScript("window.dispatchEvent(new Event('gml-guides-changed'))").catch(() => {});
+  } catch (error) {
+    text = 'No se pudo guardar la página: ' + error.message;
+  }
+  if (Notification.isSupported()) {
+    new Notification({
+      title: 'Guía sin conexión',
+      body: text,
+      icon: path.join(root, 'public', 'brand', 'icon-256.png')
+    }).show();
+  }
 }
 
 const clampOverlayOpacity = (value) => {
@@ -471,6 +545,7 @@ const callbacks = {
   listDisplays,
   identifyDisplays,
   openGuideWindow,
+  captureGuideWindow,
   openGuideOverlay,
   closeGuideOverlay,
   setGuideOverlayOpacity,

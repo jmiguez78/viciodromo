@@ -1,5 +1,13 @@
 # Registro de cambios
 
+## 0.48.1
+
+**Guías para juegos que StrategyWiki no cubre.**
+
+- **Guardar página.** Una guía abierta en la ventana de guía (GameFAQs, IGN, guías de Steam o cualquier wiki) se guarda para leer sin conexión con **Guardar página** en la pestaña Guía o con **Ctrl+S** en esa ventana. Se toma sólo el texto de la guía, sin publicidad ni menús, y pasa por el mismo lector: tramos, «Acá estoy», antispoiler y pistas (manuales o con IA). Si la guía tiene varias páginas, cada una que guardes se suma como tramos nuevos de la misma guía. Es una copia personal: queda en esta PC y nunca se exporta.
+- **Aviso cuando StrategyWiki no tiene el juego.** En lugar de un mensaje suelto, la pestaña explica que esa wiki cubre sobre todo clásicos y arcade, y ofrece abrir GameFAQs en la ventana de guía para guardarla. Aparece también cuando la búsqueda nocturna ya sabe que no hay guía.
+- **Guía en el celular:** la sesión del QR se mantiene al abrirse desde la cámara (cookie `SameSite=Lax`) y, sin vincular, se muestra cómo volver a hacerlo.
+
 ## 0.48.0
 
 **Guías de pistas y soluciones, cuarta parte: jugar con la guía al lado.**
@@ -170,11 +178,11 @@ Tanda 1 del plan para liberar: el launcher encuentra los juegos de cualquier PC,
 
 ## 0.34.0
 
-- **Tus videos.** La pestaña **Tus capturas** suma los videos `.mp4` y `.webm` que graba Xbox Game Bar (Win + Alt + G o el botón del mando), con las mismas reglas que las capturas: por carpeta o por nombre de archivo, y los de MAME («MAME_ Kung-Fu Master (World) [kungfum] ….mp4») por el set. Cada miniatura muestra un cuadro del comienzo y la duración; el visor los reproduce con sus controles y las flechas adelantan o atrasan. Los videos se sirven por partes, así que uno de varios GB arranca enseguida y se puede adelantar sin leerlo entero. El resumen dice cuántas capturas y cuántos videos hay («5 capturas y 2 videos»). La fila de Inicio sigue mostrando sólo imágenes, para no abrir decenas de videos cada vez que se entra.
+- **Tus videos.** La pestaña **Tus capturas** suma los videos `.mp4` y `.webm` que graba Xbox Game Bar (Win + Alt + G o el botón del mando), con las mismas reglas que las capturas: por carpeta o por nombre de archivo, y los de MAME («MAME\_ Kung-Fu Master (World) [kungfum] ….mp4») por el set. Cada miniatura muestra un cuadro del comienzo y la duración; el visor los reproduce con sus controles y las flechas adelantan o atrasan. Los videos se sirven por partes, así que uno de varios GB arranca enseguida y se puede adelantar sin leerlo entero. El resumen dice cuántas capturas y cuántos videos hay («5 capturas y 2 videos»). La fila de Inicio sigue mostrando sólo imágenes, para no abrir decenas de videos cada vez que se entra.
 
 ## 0.33.1
 
-- **Capturas del botón del mando.** Las capturas de Xbox Game Bar (también las del botón de captura del mando compatible con Xbox) se buscan en la carpeta «Capturas» de Windows aunque se haya movido a otra unidad (por ejemplo, `E:\Videos`), y ahora se leen también los archivos sueltos de `Videos` y las subcarpetas armadas a mano, hasta tres niveles. Una subcarpeta con el nombre del juego le da todas sus imágenes; si tiene otro nombre («Expedition 33»), cada archivo se asocia por el suyo («Clair Obscur_ Expedition 33 …»). Los `.jxr` (HDR) se ignoran porque Game Bar guarda al lado una copia `.png`.
+- **Capturas del botón del mando.** Las capturas de Xbox Game Bar (también las del botón de captura del mando compatible con Xbox) se buscan en la carpeta «Capturas» de Windows aunque se haya movido a otra unidad (por ejemplo, `E:\Videos`), y ahora se leen también los archivos sueltos de `Videos` y las subcarpetas armadas a mano, hasta tres niveles. Una subcarpeta con el nombre del juego le da todas sus imágenes; si tiene otro nombre («Expedition 33»), cada archivo se asocia por el suyo («Clair Obscur\_ Expedition 33 …»). Los `.jxr` (HDR) se ignoran porque Game Bar guarda al lado una copia `.png`.
 - **Búsqueda nocturna: la causa real.** El script de desarrollo `tools/register-nightly-index.ps1` creaba la tarea con el mismo nombre que la aplicación y la reemplazaba: el índice de las 3:00 se guardaba en `data/` del proyecto y el launcher no veía los juegos nuevos. Ahora el script usa otro nombre, y la 0.33.0 ya reprograma la tarea de la aplicación al abrirse.
 
 ## 0.33.0

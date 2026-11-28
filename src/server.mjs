@@ -386,6 +386,7 @@ const guides = createGuides({
   offline,
   ai,
   log,
+  appVersion,
   onChange: (summary) => tasks.emit('guides', summary)
 });
 function onlineSources(game, meta, kind) {

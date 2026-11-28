@@ -14,6 +14,16 @@ import {
   searchStrategyWiki
 } from './guide-sources/strategywiki.mjs';
 import { importGuideFile, importSavedPage } from './guide-import.mjs';
+import { downloadFandomPage, searchFandom } from './guide-sources/fandom.mjs';
+import {
+  COMMUNITY_INDEX_URL,
+  communityFileUrl,
+  exportGuide as exportGuideDoc,
+  importVicioguia,
+  isShareable,
+  matchCommunityGuides,
+  validateCommunityIndex
+} from './guide-share.mjs';
 import {
   askAboutGuide,
   cleanQuestion,
@@ -259,7 +269,8 @@ export function createGuides({
   ai = null,
   log = () => {},
   now = () => Date.now(),
-  onChange = () => {}
+  onChange = () => {},
+  appVersion = ''
 }) {
   const guidesDir = path.join(dataDir, 'guides');
   const itemsDir = path.join(guidesDir, 'items');
@@ -443,6 +454,7 @@ export function createGuides({
           title: item.title,
           lang: item.lang,
           source: item.source,
+          shareable: isShareable(item),
           sections: applyAntiSpoiler(item.sections, entry)
         };
       }
@@ -458,6 +470,7 @@ export function createGuides({
       hintsEstimate,
       ai: aiStatus,
       availability: idx.availability[game.key]?.strategywiki ?? null,
+      fandomAvailability: idx.availability[game.key]?.fandom ?? null,
       viewerSupported: Boolean(viewerSupported),
       companionDisplay: companion
         ? { id: companion.id, name: companion.name, number: companion.number, primary: Boolean(companion.primary) }
@@ -664,12 +677,18 @@ export function createGuides({
   async function importFile(game, { filename, content, title = '' }) {
     let guide;
     try {
-      guide = importGuideFile({ filename, content, title, gameKey: game.key, now });
+      guide = /\.json$/i.test(String(filename))
+        ? importVicioguia(content, { gameKey: game.key, origin: 'archivo', now })
+        : importGuideFile({ filename, content, title, gameKey: game.key, now });
     } catch (error) {
       throw badRequest(error.message);
     }
     const meta = await saveGuideItem(guide);
-    log('info', 'guias', `Guía importada (${guide.source.filename}) para ${game.key}: ${guide.sections.length} tramos`);
+    log(
+      'info',
+      'guias',
+      `Guía importada (${guide.source.filename ?? filename}) para ${game.key}: ${guide.sections.length} tramos`
+    );
     return { meta, ...(await forGame(game)) };
   }
 
@@ -691,6 +710,92 @@ export function createGuides({
       saved: { added: result.added, already: result.already, title: result.guide.title },
       ...(await forGame(game))
     };
+  }
+
+  // ── Fase 5: Fandom, exportar e importar .vicioguia.json y guías de la comunidad ──
+  async function searchFandomForGame(game) {
+    const result = await searchFandom(game, { fetchImpl, offline });
+    await updateIndex((idx) => {
+      idx.availability[game.key] = {
+        ...(idx.availability[game.key] ?? {}),
+        fandom: {
+          available: Boolean(result.found && result.wiki?.allowed),
+          wiki: result.wiki?.sub ?? null,
+          checkedAt: iso()
+        }
+      };
+      return idx;
+    });
+    return result;
+  }
+
+  async function downloadFandom(game, { sub, pageTitle }) {
+    let result;
+    try {
+      const id = 'fd-' + crypto.createHash('sha1').update(`${game.key}:${sub}`).digest('hex').slice(0, 12);
+      const existing = await readItem(id).catch(() => null);
+      result = await downloadFandomPage(game, {
+        sub,
+        pageTitle,
+        existing: existing?.gameKey === game.key ? existing : null,
+        fetchImpl,
+        offline,
+        now
+      });
+    } catch (error) {
+      throw badRequest(error.message);
+    }
+    if (!result.already) {
+      await saveGuideItem(result.guide);
+      log('info', 'guias', `Página de Fandom (${sub}) para ${game.key}: +${result.added} tramos`);
+    }
+    return {
+      saved: { added: result.added, already: result.already, title: result.guide.title },
+      ...(await forGame(game))
+    };
+  }
+
+  async function exportGuide(game, guideId) {
+    const item = await readItem(guideId).catch(() => null);
+    if (!item || item.gameKey !== game.key) throw notFound('No se encontró esa guía.');
+    try {
+      return exportGuideDoc(item, game, { now, appVersion });
+    } catch (error) {
+      throw badRequest(error.message);
+    }
+  }
+
+  let communityCache = null;
+  async function communityIndex({ refresh = false } = {}) {
+    if (offline) throw new Error('Sin conexión (modo de prueba).');
+    if (!refresh && communityCache && now() - communityCache.at < 60 * 60 * 1000) return communityCache.entries;
+    const response = await fetchImpl(COMMUNITY_INDEX_URL, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`El catálogo de la comunidad respondió ${response.status}.`);
+    const entries = validateCommunityIndex(await response.json());
+    communityCache = { at: now(), entries };
+    return entries;
+  }
+
+  async function communityForGame(game) {
+    const entries = await communityIndex();
+    return { guides: matchCommunityGuides(entries, game), total: entries.length };
+  }
+
+  async function downloadCommunity(game, file) {
+    const entries = await communityIndex();
+    if (!entries.some((entry) => entry.file === file))
+      throw notFound('Esa guía no está en el catálogo de la comunidad.');
+    const response = await fetchImpl(communityFileUrl(file), { signal: AbortSignal.timeout(20000) });
+    if (!response.ok) throw new Error(`La guía de la comunidad respondió ${response.status}.`);
+    let guide;
+    try {
+      guide = importVicioguia(await response.text(), { gameKey: game.key, origin: 'comunidad', now });
+    } catch (error) {
+      throw badRequest(error.message);
+    }
+    const meta = await saveGuideItem(guide);
+    log('info', 'guias', `Guía de la comunidad (${file}) para ${game.key}: ${guide.sections.length} tramos`);
+    return { meta, ...(await forGame(game)) };
   }
 
   async function deleteGuide(gameKey, guideId) {
@@ -978,6 +1083,11 @@ export function createGuides({
     downloadStrategyWiki,
     importFile,
     savePage,
+    searchFandomForGame,
+    downloadFandom,
+    exportGuide,
+    communityForGame,
+    downloadCommunity,
     deleteGuide,
     editSection,
     getQuestion,

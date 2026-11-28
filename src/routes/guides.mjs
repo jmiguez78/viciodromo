@@ -113,6 +113,58 @@ export function guidesRoutes(router, d) {
     return withStatus(201, await d.guides.savePage(game, page));
   });
 
+  // Fase 5: wikis de Fandom con licencia libre comprobada.
+  router.post('/api/guides/game/:key/fandom/search', async ({ params }) => {
+    const game = await d.findGame(params.key);
+    if (!game) throw notFound('Juego no encontrado.');
+    try {
+      return await d.guides.searchFandomForGame(game);
+    } catch (error) {
+      throw badGateway(error.message);
+    }
+  });
+
+  router.post('/api/guides/game/:key/fandom/download', async ({ params, body }) => {
+    const game = await d.findGame(params.key);
+    if (!game) throw notFound('Juego no encontrado.');
+    const payload = await body();
+    const sub = check.string(payload.wiki, 'Falta indicar la wiki.', { max: 63 });
+    const pageTitle = check.string(payload.pageTitle, 'Elegí una página de la wiki.', { max: 255 });
+    return withStatus(201, await d.guides.downloadFandom(game, { sub, pageTitle }));
+  });
+
+  // Fase 5: catálogo comunitario del repositorio (carpeta guias/).
+  router.get('/api/guides/game/:key/community', async ({ params }) => {
+    const game = await d.findGame(params.key);
+    if (!game) throw notFound('Juego no encontrado.');
+    try {
+      return await d.guides.communityForGame(game);
+    } catch (error) {
+      throw badGateway(error.message);
+    }
+  });
+
+  router.post('/api/guides/game/:key/community/download', async ({ params, body }) => {
+    const game = await d.findGame(params.key);
+    if (!game) throw notFound('Juego no encontrado.');
+    const payload = await body();
+    const file = check.string(payload.file, 'Falta indicar la guía.', { max: 140 });
+    try {
+      return withStatus(201, await d.guides.downloadCommunity(game, file));
+    } catch (error) {
+      if (error.status) throw error;
+      throw badGateway(error.message);
+    }
+  });
+
+  // Fase 5: exportar una guía de licencia libre con sus pistas (.vicioguia.json).
+  router.get('/api/guides/game/:key/items/:id/export', async ({ params }) => {
+    const game = await d.findGame(params.key);
+    if (!game) throw notFound('Juego no encontrado.');
+    if (!GUIDE_ID.test(params.id)) throw badRequest('Guía no válida.');
+    return d.guides.exportGuide(game, params.id);
+  });
+
   router.post('/api/guides/game/:key/import', async ({ params, body }) => {
     const game = await d.findGame(params.key);
     if (!game) throw notFound('Juego no encontrado.');

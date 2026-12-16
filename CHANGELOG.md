@@ -4,6 +4,8 @@
 
 **Guías por documento y descargas reanudables**
 
+- Las wikis distinguen recorridos, referencias y artículos incompletos. Fandom filtra coincidencias de otros juegos y prioriza capítulos y misiones.
+- Se agregaron resultados de Steam y búsquedas en Eliteguías y Gamepressure. Al cambiar de documento, el lector vuelve al tramo de esa guía.
 - Cada guía recuerda el tramo actual y las pistas reveladas. Al unir tramos se conserva la posición. Al importar el mismo archivo podés conservar tus cambios o crear otra copia.
 - Importá PDF con texto de hasta 4 MB y 1000 páginas. La lectura es local, sin OCR.
 - StrategyWiki prioriza el título exacto, distingue ediciones aproximadas y permite continuar en tandas de 20 subpáginas. Fandom avisa si falla la consulta.

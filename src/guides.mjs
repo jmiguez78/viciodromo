@@ -1,6 +1,8 @@
 // Guías de pistas y soluciones (Fases 1 a 3): almacenamiento separado de progreso («Acá estoy», nivel,
 // último enlace abierto, pistas reveladas, tramos revelados y notas con capturas), índice/ítems de guías
 // sin conexión (StrategyWiki y archivos propios), disponibilidad nocturna y pistas escalonadas / IA opcional.
+import { cleanWikiMarkdown, savedQuality } from './guide-quality.mjs';
+import { steamGuides } from './guide-sources/steam-guides.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -372,15 +374,23 @@ export function createGuides({
 
   async function summary() {
     const [idx, prog] = await Promise.all([readIndex(), readProgress()]);
+    const records = await Promise.all(
+      Object.values(idx.guides).map(async (meta) => {
+        if (meta.quality || !['strategywiki', 'fandom'].includes(meta.source?.type)) return meta;
+        const old = await readItem(meta.id).catch(() => null);
+        return { ...meta, quality: old ? savedQuality(old) : 'reference' };
+      })
+    );
     const withGuide = [
       ...new Set(
-        Object.values(idx.guides)
+        records
+          .filter((item) => !['reference', 'incomplete'].includes(item.quality))
           .map((item) => item.gameKey)
           .filter(Boolean)
       )
     ];
     const available = Object.entries(idx.availability)
-      .filter(([, entry]) => entry?.strategywiki?.available === true)
+      .filter(([, entry]) => entry?.strategywiki?.available === true && entry.strategywiki.quality === 'walkthrough')
       .map(([key]) => key);
     const progress = {};
     for (const [gameKey, raw] of Object.entries(prog.games ?? {})) {
@@ -393,7 +403,10 @@ export function createGuides({
         };
       }
     }
-    return { withGuide, available, progress };
+    const references = [
+      ...new Set(records.filter((r) => ['reference', 'incomplete'].includes(r.quality)).map((r) => r.gameKey))
+    ];
+    return { withGuide, references, available, progress };
   }
 
   async function saveGuideItem(guide) {
@@ -404,6 +417,7 @@ export function createGuides({
       title: guide.title,
       lang: guide.lang,
       source: guide.source,
+      quality: savedQuality(guide),
       sectionCount: guide.sections.length,
       updatedAt: iso()
     };
@@ -413,7 +427,8 @@ export function createGuides({
         idx.availability[guide.gameKey] = {
           ...(idx.availability[guide.gameKey] ?? {}),
           strategywiki: {
-            available: true,
+            available: meta.quality === 'walkthrough',
+            quality: meta.quality,
             pageTitle: guide.source.pageTitle ?? null,
             url: guide.source.url ?? null,
             checkedAt: iso()
@@ -476,11 +491,16 @@ export function createGuides({
           title: item.title,
           lang: item.lang,
           source: item.source,
+          quality: savedQuality(item),
           download: item.download
             ? { total: item.download.total, pending: item.download.pending.length, failed: item.download.failed }
             : null,
           shareable: isShareable(item),
-          sections: applyAntiSpoiler(item.sections, entry)
+          sections: applyAntiSpoiler(item.sections, entry).map((section) =>
+            ['strategywiki', 'fandom'].includes(item.source.type)
+              ? { ...section, solution: cleanWikiMarkdown(section.solution) }
+              : section
+          )
         };
       }
     }
@@ -687,7 +707,8 @@ export function createGuides({
       idx.availability[game.key] = {
         ...(idx.availability[game.key] ?? {}),
         strategywiki: {
-          available: Boolean(result.found),
+          available: result.quality === 'walkthrough',
+          quality: result.quality ?? null,
           pageTitle: result.pageTitle ?? null,
           url: result.url ?? null,
           checkedAt: iso()
@@ -1042,7 +1063,7 @@ export function createGuides({
       })
       .filter((game) => {
         const prev = idx.availability[game.key]?.strategywiki;
-        return !prev?.checkedAt || now() - Date.parse(prev.checkedAt) > ttlMs;
+        return !prev?.checkedAt || (prev.available && !prev.quality) || now() - Date.parse(prev.checkedAt) > ttlMs;
       })
       .slice(0, max);
     if (!candidates.length) return { checked: 0, found: 0 };
@@ -1152,6 +1173,7 @@ export function createGuides({
     updateNote,
     deleteNote,
     rememberOpened,
+    searchSteamGuides: (game) => steamGuides(game, { fetchImpl, offline }),
     searchStrategyWikiForGame,
     downloadStrategyWiki,
     importFile,

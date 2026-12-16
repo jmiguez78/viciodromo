@@ -56,6 +56,10 @@ function safeHttps(value, baseUrl = null) {
 export function stripUnsafe(html) {
   return String(html ?? '')
     .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(
+      /<a\b[^>]*\bhref=["'][^"']*(?:[?&]|&amp;)(?:action=edit|veaction=edit|redlink=1)\b[^"']*["'][^>]*>[\s\S]*?<\/a>/gi,
+      ''
+    )
     .replace(/<(script|style|noscript|iframe|object|embed|svg|form|nav)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<(script|style|iframe|object|embed|svg)\b[^>]*\/?>/gi, '')
     .replace(/<span\b[^>]*class=["'][^"']*mw-editsection[^"']*["'][^>]*>[\s\S]*?<\/span>/gi, '')

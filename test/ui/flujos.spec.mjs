@@ -267,7 +267,7 @@ test('guía fase 1: enlaces, Acá estoy, notas con captura y Jugar con la guía'
   await openGame(page, 'steam:900000');
   await page.locator('#game-page [role=tab]', { hasText: 'Guía' }).click();
   const panel = page.locator('#game-page [role=tabpanel]:not([hidden])');
-  await expect(panel.locator('.guide-link-row')).toHaveCount(5);
+  await expect(panel.locator('.guide-link-row')).toHaveCount(7);
   await expect(panel.locator('.guide-links')).toContainText('GameFAQs');
   await expect(panel.locator('.guide-links')).toContainText('Guías de Steam');
 
@@ -315,7 +315,7 @@ test('guía fase 1: enlaces, Acá estoy, notas con captura y Jugar con la guía'
   await openGame(page, 'arcade:laber');
   await page.locator('#game-page [role=tab]', { hasText: 'Guía' }).click();
   const arcadePanel = page.locator('#game-page [role=tabpanel]:not([hidden])');
-  await expect(arcadePanel.locator('.guide-link-row')).toHaveCount(4);
+  await expect(arcadePanel.locator('.guide-link-row')).toHaveCount(6);
   await expect(arcadePanel.locator('.guide-links')).toContainText('StrategyWiki');
 
   // Con dos monitores, Jugar ▾ ofrece «Jugar con la guía» en el monitor acompañante.

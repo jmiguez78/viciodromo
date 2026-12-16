@@ -76,6 +76,16 @@ export function guidesRoutes(router, d) {
     return { progress: await d.guides.updateProgress(game.key, patch) };
   });
 
+  router.get('/api/guides/game/:key/steam', async ({ params }) => {
+    const game = await d.findGame(params.key);
+    if (!game) throw notFound('Juego no encontrado.');
+    try {
+      return await d.guides.searchSteamGuides(game);
+    } catch (error) {
+      throw badGateway(error.message);
+    }
+  });
+
   router.post('/api/guides/game/:key/strategywiki/search', async ({ params }) => {
     const game = await d.findGame(params.key);
     if (!game) throw notFound('Juego no encontrado.');

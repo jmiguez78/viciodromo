@@ -1,5 +1,6 @@
 // Fuente libre StrategyWiki (CC BY-SA 4.0 / 3.0) vía API de MediaWiki: búsqueda, comprobación en lotes para la
 // búsqueda nocturna y descarga por subpáginas o encabezados con atribución visible.
+import { classifyWiki } from '../guide-quality.mjs';
 import crypto from 'node:crypto';
 import { htmlToMarkdown, sanitizeSectionTitle, splitHtmlIntoSections } from '../guide-sanitize.mjs';
 
@@ -26,7 +27,10 @@ export function candidateNames(game) {
   const out = [];
   for (const item of raw) {
     if (typeof item !== 'string') continue;
-    const clean = item.replace(/\s*\([^)]*\)\s*$/g, '').trim();
+    const clean = item
+      .replace(/\s*[-–—]\s*(?:Windows|PC Edition)$/i, '')
+      .replace(/[™®]/g, '')
+      .trim();
     const norm = normalizeTitle(clean);
     if (norm.length >= 2 && !seen.has(norm)) {
       seen.add(norm);
@@ -59,7 +63,11 @@ export function pickSearchMatch(results = [], candidates = []) {
       if (normTitle === normalizeTitle(`${cand}/Walkthrough`) || (title.endsWith('/Walkthrough') && normWalk === cand))
         score = Math.max(score, 100);
       else if (normTitle === cand) score = Math.max(score, 90);
-      else if (normTitle.startsWith(cand + ' ')) score = Math.max(score, 60);
+      else if (
+        normTitle.startsWith(cand + ' ') &&
+        !/^(?:\d+|ii|iii|iv|v|vi|dlc|expansion)\b/i.test(normTitle.slice(cand.length + 1))
+      )
+        score = Math.max(score, 60);
     }
     if (score > 0 && (!best || score > best.score)) {
       best = {
@@ -89,7 +97,7 @@ export function extractWalkthroughSubpages(html, baseTitle, { max = 25 } = {}) {
     } catch {
       continue;
     }
-    if (!href.toLowerCase().startsWith(prefix)) continue;
+    if (/[?#]/.test(href) || !href.toLowerCase().startsWith(prefix)) continue;
     const rel = href.slice('/wiki/'.length).replace(/ /g, '_');
     const tail = rel.slice(cleanBase.length + 1);
     if (!tail || tail.includes(':') || IGNORED_SUBPAGES.has(tail.toLowerCase())) continue;
@@ -161,7 +169,11 @@ export async function searchStrategyWiki(game, { fetchImpl = globalThis.fetch, o
   const candidates = candidateNames(game);
   if (!candidates.length) return { found: false };
   const exact = (await checkStrategyWikiBatch([game], { fetchImpl, offline })).get(game.key);
-  if (exact?.available) return { found: true, ...exact, title: exact.pageTitle };
+  if (exact?.pageTitle) {
+    const page = await parsePage(exact.pageTitle, { fetchImpl, offline });
+    const quality = classifyWiki(page.title || exact.pageTitle, page.text);
+    return { found: true, ...exact, quality, available: quality === 'walkthrough', title: exact.pageTitle };
+  }
   const data = await apiGet(
     { action: 'query', list: 'search', srnamespace: '0', srlimit: '10', srsearch: candidates[0] },
     { fetchImpl, offline }
@@ -171,6 +183,7 @@ export async function searchStrategyWiki(game, { fetchImpl = globalThis.fetch, o
     ? {
         found: true,
         ...match,
+        quality: classifyWiki(match.pageTitle, (await parsePage(match.pageTitle, { fetchImpl, offline })).text),
         approximate: !candidates.some(
           (c) => normalizeTitle(c) === normalizeTitle(match.title.replace(/\/Walkthrough$/i, ''))
         )
@@ -214,7 +227,13 @@ export async function checkStrategyWikiBatch(games = [], { fetchImpl = globalThi
       for (const key of keys ?? []) {
         const prev = result.get(key);
         if (!prev || page.title.endsWith('/Walkthrough')) {
-          result.set(key, { available: true, pageTitle: page.title, url: wikiPageUrl(page.title) });
+          const available = /\/Walkthrough$/i.test(page.title);
+          result.set(key, {
+            available,
+            quality: available ? 'candidate' : 'reference',
+            pageTitle: page.title,
+            url: wikiPageUrl(page.title)
+          });
         }
       }
     }
@@ -296,6 +315,7 @@ export async function downloadStrategyWikiGuide(
     retrievedAt: new Date(now()).toISOString().slice(0, 10)
   });
 
+  guide.quality = classifyWiki(resolvedTitle, main.text);
   if (!subpages.length) return guide;
   guide.download = { total: subpages.length, pending: subpages, pages: subpages, failed: 0 };
   return continueDownload(guide, { fetchImpl, offline, pauseMs, maxSubpages });

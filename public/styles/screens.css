@@ -3206,6 +3206,25 @@ strong.news-game {
   padding: 0;
   list-style: none;
 }
+.guide-fandom-pages li,
+.guide-steam-results {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.guide-fandom-pages li {
+  flex: 1 1 17rem;
+  align-content: start;
+}
+.guide-fandom-pages .helper-text {
+  flex: none;
+}
+.guide-steam-results a {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
 .guide-search-row {
   display: flex;
   flex-wrap: wrap;

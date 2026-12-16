@@ -68,7 +68,17 @@ export function guideLinksFor(game) {
       description: 'Guías paso a paso, jefes y coleccionables.',
       url: `https://www.ign.com/search?q=${encodeURIComponent(`${name} guide`)}`,
       kind: 'link'
-    }
+    },
+    ...[
+      ['eliteguias', 'Eliteguías', 'eliteguias.com', 'guía paso a paso'],
+      ['gamepressure', 'Gamepressure', 'gamepressure.com', 'walkthrough']
+    ].map(([id, label, site, query]) => ({
+      id,
+      label,
+      kind: 'link',
+      description: 'Buscar ' + query + ' en ' + site + ' mediante DuckDuckGo.',
+      url: 'https://duckduckgo.com/?q=' + encodeURIComponent('site:' + site + ' "' + name + '" ' + query)
+    }))
   );
   return links;
 }

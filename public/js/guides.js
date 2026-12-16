@@ -19,12 +19,13 @@ const dateText = (value) =>
 const thumbUrl = (id) => '/api/screenshots/file/' + encodeURIComponent(id) + '?thumb=1';
 const fullUrl = (id) => '/api/screenshots/file/' + encodeURIComponent(id);
 
-let guideSummary = { withGuide: new Set(), available: new Set(), progress: {} };
+let guideSummary = { references: new Set(), withGuide: new Set(), available: new Set(), progress: {} };
 export const hasGuide = (key) => guideSummary.withGuide.has(key);
 
 function applyGuideSummary(data) {
   if (!data) return;
   guideSummary = {
+    references: new Set(data.references ?? []),
     withGuide: new Set(data.withGuide ?? []),
     available: new Set(data.available ?? []),
     progress: data.progress && typeof data.progress === 'object' ? data.progress : {}
@@ -46,17 +47,22 @@ export function paintGuideBadges() {
   paintingBadges = requestAnimationFrame(() => {
     document.querySelectorAll('.guide-poster-badge').forEach((badge) => {
       const key = badge.closest('[data-key]')?.dataset.key;
-      if (!hasGuide(key)) badge.remove();
+      if (
+        (!hasGuide(key) && !guideSummary.references.has(key)) ||
+        badge.dataset.kind !== (hasGuide(key) ? 'guide' : 'reference')
+      )
+        badge.remove();
     });
-    for (const key of guideSummary.withGuide) {
+    for (const key of new Set([...guideSummary.withGuide, ...guideSummary.references])) {
       document.querySelectorAll('.poster[data-key="' + CSS.escape(key) + '"] .poster-art').forEach((art) => {
         if (art.querySelector('.guide-poster-badge')) return;
         const badge = document.createElement('span');
         badge.className = 'guide-poster-badge';
-        badge.title = 'Con guía sin conexión';
-        badge.setAttribute('aria-label', 'Con guía sin conexión');
+        badge.dataset.kind = hasGuide(key) ? 'guide' : 'reference';
+        badge.title = hasGuide(key) ? 'Con guía sin conexión' : 'Página informativa guardada, sin recorrido confirmado';
+        badge.setAttribute('aria-label', badge.title);
         badge.setAttribute('role', 'img');
-        badge.innerHTML = icon('book');
+        badge.innerHTML = hasGuide(key) ? icon('book') : icon('info');
         art.append(badge);
       });
     }
@@ -379,10 +385,7 @@ async function openCouchGuide(gameKey) {
       request(guideUrl(gameKey) + '/progress', jsonRequest('PUT', { currentSectionId: sections[idx].id }))
         .then(() => request(guideUrl(gameKey)))
         .then((fresh) => {
-          if (data.activeGuide?.id !== fresh.activeGuide?.id) {
-            selectedSectionId = null;
-            showOriginalSections.clear();
-          }
+          if (data.activeGuide?.id !== fresh.activeGuide?.id) selectedId = fresh.progress.currentSectionId;
           data = fresh;
           renderDialog();
         })
@@ -881,6 +884,21 @@ export async function loadGuideTab(panel, game) {
     data.activeGuide?.sections?.[0]?.id ||
     null;
   let searchQuery = '';
+  let steamState = null;
+  const qualityText = {
+    incomplete: 'Artículo incompleto. La fuente señala que falta contenido o que el recorrido todavía no existe.',
+    reference: 'Página informativa. No se encontró un recorrido paso a paso.',
+    walkthrough: 'Recorrido identificado. Puede haber capítulos sin terminar.'
+  };
+  const saveNotice = () =>
+    notify(
+      data.activeGuide?.download?.pending
+        ? 'Descarga parcial guardada. Podés continuar cuando quieras.'
+        : ['incomplete', 'reference'].includes(data.activeGuide?.quality)
+          ? 'Página guardada como referencia.'
+          : 'Guía guardada en este equipo.',
+      { type: 'success' }
+    );
   let wikiSearchState = null;
   let fandomState = null;
   let communityState = null;
@@ -893,6 +911,13 @@ export async function loadGuideTab(panel, game) {
       request('/api/guides/companion').catch(() => companionState)
     ]);
     if (panel.dataset.guideKey !== game.key || !panel.isConnected) return;
+    if (data.activeGuide?.id !== fresh.activeGuide?.id) {
+      keepSectionId = null;
+      selectedSectionId = null;
+      askResult = null;
+      searchQuery = '';
+      showOriginalSections.clear();
+    }
     data = fresh;
     companionState = freshCompanion;
     if (keepSectionId && data.activeGuide?.sections?.some((s) => s.id === keepSectionId)) {
@@ -1013,6 +1038,17 @@ export async function loadGuideTab(panel, game) {
       btn.onclick = async () => {
         btn.disabled = true;
         try {
+          if (
+            page.verified === false &&
+            !window.confirm(
+              'La wiki no identifica con certeza la entrega de «' +
+                page.title +
+                '». ¿Guardar esta página de todas formas?'
+            )
+          ) {
+            btn.disabled = false;
+            return;
+          }
           const res = await request(
             guideUrl(game.key) + '/fandom/download',
             jsonRequest('POST', { wiki: wiki.sub, pageTitle: page.title })
@@ -1035,6 +1071,12 @@ export async function loadGuideTab(panel, game) {
         }
       };
       li.append(btn);
+      const detail = document.createElement('small');
+      detail.className = 'helper-text';
+      detail.textContent = [page.category, page.preview, !page.verified ? 'Entrega sin confirmar' : null]
+        .filter(Boolean)
+        .join(' · ');
+      if (detail.textContent) li.append(detail);
       list.append(li);
     }
     box.append(p, list);
@@ -1174,6 +1216,9 @@ export async function loadGuideTab(panel, game) {
       : data.viewerSupported
         ? 'Descargá una guía libre (StrategyWiki, Fandom o de la comunidad), guardá una página abierta en la ventana de guía (Ctrl+S) o importá un archivo propio.'
         : 'Descargá una guía libre (StrategyWiki, Fandom o de la comunidad) o importá un archivo propio (.txt, .md, .html, PDF con texto o .vicioguia.json).';
+    if (qualityText[data.activeGuide?.quality]) hint.textContent = qualityText[data.activeGuide.quality];
+    if (['reference', 'incomplete'].includes(data.activeGuide?.quality))
+      title.querySelector('span:last-child').textContent = 'Página guardada';
     titleWrap.append(title, hint);
 
     const toolbar = document.createElement('div');
@@ -1186,7 +1231,12 @@ export async function loadGuideTab(panel, game) {
       data.guides.forEach((item) => {
         const opt = document.createElement('option');
         opt.value = item.id;
-        opt.textContent = item.title + ' (' + guideSourceLabel(item.source) + ')';
+        opt.textContent =
+          item.title +
+          ' (' +
+          guideSourceLabel(item.source) +
+          ')' +
+          (['incomplete', 'reference'].includes(item.quality) ? ' · Referencia' : '');
         opt.selected = item.id === data.activeGuide?.id;
         select.append(opt);
       });
@@ -1203,7 +1253,11 @@ export async function loadGuideTab(panel, game) {
 
     const download = data.activeGuide?.download;
     const resume = download?.pending > 0;
-    const wikiTitle = resume ? data.activeGuide.source.pageTitle : data.availability?.pageTitle;
+    const wikiTitle = resume
+      ? data.activeGuide.source.pageTitle
+      : data.availability?.quality === 'walkthrough'
+        ? data.availability.pageTitle
+        : null;
     const wikiLabel = resume
       ? 'Continuar descarga'
       : wikiTitle
@@ -1222,12 +1276,7 @@ export async function loadGuideTab(panel, game) {
           wikiSearchState = null;
           await loadGuideSummary();
           await reloadTab();
-          notify(
-            data.activeGuide?.download?.pending
-              ? 'Descarga parcial guardada. Podés continuar cuando quieras.'
-              : 'Guía guardada en este equipo.',
-            { type: 'success' }
-          );
+          saveNotice();
         } else {
           wikiBtn.textContent = 'Buscando…';
           wikiSearchState = await request(guideUrl(game.key) + '/strategywiki/search', { method: 'POST' });
@@ -1240,6 +1289,30 @@ export async function loadGuideTab(panel, game) {
       }
     };
     toolbar.append(wikiBtn);
+    if (data.links?.some((l) => l.id === 'steam')) {
+      const steam = document.createElement('button');
+      steam.type = 'button';
+      steam.className = 'button small';
+      steam.textContent = steamState ? 'Ocultar resultados de Steam' : 'Buscar recorridos en Steam';
+      steam.onclick = async () => {
+        if (steamState) {
+          steamState = null;
+          renderOfflineSection();
+          return;
+        }
+        steam.disabled = true;
+        steam.textContent = 'Buscando en Steam…';
+        try {
+          steamState = await request(guideUrl(game.key) + '/steam');
+          renderOfflineSection();
+        } catch (error) {
+          notifyError(error);
+          steam.disabled = false;
+          steam.textContent = 'Buscar recorridos en Steam';
+        }
+      };
+      toolbar.append(steam);
+    }
 
     const fandomBtn = document.createElement('button');
     fandomBtn.type = 'button';
@@ -1363,6 +1436,29 @@ export async function loadGuideTab(panel, game) {
       offlineCard.append(status);
     }
 
+    if (steamState) {
+      const box = document.createElement('section');
+      box.className = 'guide-wiki-result guide-steam-results';
+      const heading = document.createElement('p');
+      heading.textContent = steamState.pages.length
+        ? 'Guías de la comunidad de Steam para ' + game.name + '. Se abren en línea.'
+        : 'No se encontraron recorridos. Podés consultar el catálogo de Steam.';
+      box.append(heading);
+      for (const page of [...steamState.pages, { title: 'Ver todos en Steam', url: steamState.url }]) {
+        const link = document.createElement('a');
+        link.href = page.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = page.title;
+        if (data.viewerSupported)
+          link.onclick = (event) => {
+            event.preventDefault();
+            openGuideForGame(game, { url: page.url }).catch(notifyError);
+          };
+        box.append(link);
+      }
+      offlineCard.append(box);
+    }
     if (wikiSearchState) {
       const box = document.createElement('div');
       box.className = 'guide-wiki-result';
@@ -1374,10 +1470,13 @@ export async function loadGuideTab(panel, game) {
             : 'Encontramos «') +
           wikiSearchState.pageTitle +
           '» en StrategyWiki.';
+        if (qualityText[wikiSearchState.quality]) p.textContent += ' ' + qualityText[wikiSearchState.quality];
         const dl = document.createElement('button');
         dl.type = 'button';
         dl.className = 'button small primary';
-        dl.textContent = 'Descargar para leer sin conexión';
+        const label =
+          wikiSearchState.quality === 'walkthrough' ? 'Descargar para leer sin conexión' : 'Guardar como referencia';
+        dl.textContent = label;
         dl.onclick = async () => {
           dl.disabled = true;
           dl.textContent = 'Descargando…';
@@ -1389,15 +1488,10 @@ export async function loadGuideTab(panel, game) {
             wikiSearchState = null;
             await loadGuideSummary();
             await reloadTab();
-            notify(
-              data.activeGuide?.download?.pending
-                ? 'Descarga parcial guardada. Podés continuar cuando quieras.'
-                : 'Guía guardada en este equipo.',
-              { type: 'success' }
-            );
+            saveNotice();
           } catch (error) {
             dl.disabled = false;
-            dl.textContent = 'Descargar para leer sin conexión';
+            dl.textContent = label;
             notifyError(error);
           }
         };
@@ -1406,7 +1500,12 @@ export async function loadGuideTab(panel, game) {
         box.append(...wikiMissingNotice());
       }
       offlineCard.append(box);
-    } else if (!data.activeGuide && data.availability && data.availability.available === false) {
+    } else if (
+      !data.activeGuide &&
+      data.availability &&
+      !data.availability.pageTitle &&
+      data.availability.available === false
+    ) {
       const box = document.createElement('div');
       box.className = 'guide-wiki-result';
       box.append(...wikiMissingNotice());

@@ -4,7 +4,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGuides } from '../src/guides.mjs';
-import { searchFandom } from '../src/guide-sources/fandom.mjs';
+import { classifyWiki } from '../src/guide-quality.mjs';
+import { steamGuides } from '../src/guide-sources/steam-guides.mjs';
+import { downloadFandomPage, rankFandomPages, searchFandom } from '../src/guide-sources/fandom.mjs';
 import { searchStrategyWiki, checkStrategyWikiBatch } from '../src/guide-sources/strategywiki.mjs';
 
 const game = { key: 'steam:400', name: 'Portal', platform: 'Steam', id: '400' };
@@ -59,7 +61,10 @@ test('fusionar y reimportar conserva cambios, posición y protección', async (t
 });
 test('StrategyWiki conserva juegos homónimos y prioriza la guía exacta', async () => {
   const fetchImpl = async () =>
-    Response.json({ query: { pages: [{ title: 'Portal/Walkthrough' }], search: [{ title: 'Portal 2' }] } });
+    Response.json({
+      parse: { title: 'Portal/Walkthrough', text: '<p>Prueba</p>' },
+      query: { pages: [{ title: 'Portal/Walkthrough' }], search: [{ title: 'Portal 2' }] }
+    });
   const matches = await checkStrategyWikiBatch([game, { ...game, key: 'other' }], { fetchImpl });
   for (const key of [game.key, 'other']) assert.equal(matches.get(key).available, true);
   assert.equal((await searchStrategyWiki(game, { fetchImpl })).pageTitle, 'Portal/Walkthrough');
@@ -114,4 +119,79 @@ test('un PDF inválido no crea una guía vacía', async (t) => {
   const g = (await setup(t))();
   await assert.rejects(g.importFile(game, { filename: 'a.pdf', content: 'SG9sYQ==' }), /PDF/);
   assert.equal((await g.forGame(game)).guides.length, 0);
+});
+
+test('un artículo incompleto se puede guardar sin que aparezca en Con guía', async (t) => {
+  const text =
+    '<p>This article is a stub.</p><a href="/w/index.php?title=Portal/Walkthrough&amp;action=edit&amp;redlink=1">Walkthrough</a><a href="/w/index.php?title=Portal&amp;veaction=edit">edit</a><p>Descripción general del juego.</p>';
+  const g = (
+    await setup(t, async () =>
+      Response.json({ parse: { title: 'Portal', text }, query: { pages: [{ title: 'Portal' }] } })
+    )
+  )();
+  assert.equal((await g.checkAvailability([game])).found, 0);
+  const result = await g.searchStrategyWikiForGame(game);
+  assert.equal(result.quality, 'incomplete');
+  const a = await g.downloadStrategyWiki(game, { pageTitle: 'Portal' });
+  assert.equal(a.activeGuide.quality, 'incomplete');
+  assert.doesNotMatch(a.activeGuide.sections[0].solution, /Walkthrough|action=edit|redlink/);
+  assert.deepEqual((await g.summary()).withGuide, []);
+  assert.deepEqual((await g.summary()).references, [game.key]);
+  assert.equal(classifyWiki('Portal', '<p>Descripción general</p>'), 'reference');
+  assert.equal(classifyWiki('Portal/Walkthrough', '<p>Entrá al ascensor y cruzá.</p>'), 'walkthrough');
+  assert.equal(classifyWiki('Portal/Walkthrough', '<p>Work in progress</p>'), 'incomplete');
+});
+
+test('Fandom evita secuelas y material adicional y prioriza misiones de la entrega', async () => {
+  const knight = { name: 'Hollow Knight', key: 'steam:367520' };
+  const results = [
+    { title: 'Quests', categories: [{ title: 'Category:Exploration (Silksong)' }] },
+    { title: 'Hollow Knight: Silksong' },
+    { title: 'Hollow Knight Gallery' },
+    { title: 'Hornet' },
+    { title: 'Grimm Troupe (Quest)', categories: [{ title: 'Category:Quests (Hollow Knight)' }] }
+  ];
+  assert.deepEqual(rankFandomPages(results, knight), ['Grimm Troupe (Quest)', 'Hornet']);
+  assert.deepEqual(
+    rankFandomPages(
+      [{ title: 'Portal 2/Walkthrough' }, { title: 'Portal DLC' }, { title: 'Portal/Walkthrough' }],
+      game
+    ),
+    ['Portal/Walkthrough']
+  );
+  const fetchImpl = async () =>
+    Response.json({
+      query: { general: { sitename: 'Hollow Knight Wiki' }, rightsinfo: { text: 'CC BY-SA 3.0' } },
+      parse: { title: 'Quests', text: '<p>Información</p>', categories: [{ category: 'Exploration_(Silksong)' }] }
+    });
+  await assert.rejects(
+    downloadFandomPage(knight, { sub: 'hollowknight', pageTitle: 'Quests', fetchImpl }),
+    /otra entrega/
+  );
+});
+
+test('Steam solo devuelve enlaces de la aplicación solicitada y nombres legibles', async () => {
+  const item = (app, id, title) =>
+    '<a data-appid="' +
+    app +
+    '" data-publishedfileid="' +
+    id +
+    '"><div class="workshopItemTitle">' +
+    title +
+    '</div></a>';
+  const result = await steamGuides(game, {
+    fetchImpl: async (url) => {
+      assert.equal(new URL(url).pathname, '/app/400/guides/');
+      return new Response(
+        item(400, 25, 'Tips') +
+          item(800, 36, 'Otro juego') +
+          item(400, 69, 'Guía completa &amp; mapas') +
+          item(400, 25, 'Tips')
+      );
+    }
+  });
+  assert.equal(result.pages.length, 2);
+  assert.equal(result.pages[0].title, 'Guía completa & mapas');
+  assert.equal(result.pages[0].url, 'https://steamcommunity.com/sharedfiles/filedetails/?id=69');
+  await assert.rejects(steamGuides(game, { offline: true }), /conexión/);
 });

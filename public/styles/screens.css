@@ -3191,7 +3191,20 @@ strong.news-game {
 }
 .guide-wiki-missing-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
+}
+.guide-fandom-result > p,
+.guide-community-result > p {
+  flex-basis: 100%;
+}
+.guide-fandom-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .guide-search-row {
   display: flex;

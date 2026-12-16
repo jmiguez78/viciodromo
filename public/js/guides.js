@@ -626,6 +626,8 @@ function countOccurrences(text, query) {
 function guideSourceLabel(source) {
   if (source?.type === 'strategywiki') return 'StrategyWiki';
   if (source?.type === 'web') return source.site || 'página guardada';
+  if (source?.type === 'fandom') return source.sitename || 'Fandom';
+  if (source?.type === 'shared') return source.via === 'comunidad' ? 'comunidad' : 'compartida';
   return source?.filename || 'Archivo';
 }
 
@@ -876,6 +878,8 @@ export async function loadGuideTab(panel, game) {
     null;
   let searchQuery = '';
   let wikiSearchState = null;
+  let fandomState = null;
+  let communityState = null;
   let askResult = null;
   const showOriginalSections = new Set();
 
@@ -941,7 +945,185 @@ export async function loadGuideTab(panel, game) {
     } else {
       next.textContent = 'Podés importar una guía que tengas guardada (.txt, .md o .html) o usar los enlaces de abajo.';
     }
+    if (!fandomState) {
+      const fandom = document.createElement('button');
+      fandom.type = 'button';
+      fandom.className = 'button small';
+      fandom.textContent = 'Probar en Fandom';
+      fandom.onclick = () => searchFandomWiki(fandom);
+      actions.append(fandom);
+    }
     return [p, next, actions];
+  }
+
+  async function searchFandomWiki(button) {
+    button.disabled = true;
+    const label = button.textContent;
+    button.textContent = 'Buscando…';
+    try {
+      fandomState = await request(guideUrl(game.key) + '/fandom/search', { method: 'POST' });
+      renderOfflineSection();
+    } catch (error) {
+      notifyError(error);
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+
+  function fandomResultBox() {
+    const box = document.createElement('div');
+    box.className = 'guide-wiki-result guide-fandom-result';
+    const p = document.createElement('p');
+    if (!fandomState.found) {
+      p.textContent = 'No encontramos una wiki de Fandom para «' + game.name + '».';
+      box.append(p);
+      return box;
+    }
+    const wiki = fandomState.wiki;
+    if (!wiki.allowed) {
+      p.textContent =
+        'La wiki ' +
+        wiki.sitename +
+        ' usa ' +
+        wiki.license +
+        ', que no permite copiarla: no se descarga. Podés abrirla en la ventana de guía y usar «Guardar página» para una copia personal.';
+      box.append(p);
+      return box;
+    }
+    p.textContent =
+      wiki.sitename + ' (' + wiki.license + '). Elegí las páginas que sean guía; cada una se suma como tramos nuevos:';
+    const list = document.createElement('ul');
+    list.className = 'guide-fandom-pages';
+    if (!fandomState.pages.length) {
+      const empty = document.createElement('li');
+      empty.textContent = 'La wiki no tiene páginas de guía reconocibles.';
+      list.append(empty);
+    }
+    for (const page of fandomState.pages) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'button small';
+      btn.textContent = 'Descargar «' + page.title + '»';
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          const res = await request(
+            guideUrl(game.key) + '/fandom/download',
+            jsonRequest('POST', { wiki: wiki.sub, pageTitle: page.title })
+          );
+          await loadGuideSummary();
+          await reloadTab();
+          notify(
+            res.saved.already
+              ? 'Esa página ya estaba descargada.'
+              : 'Descargada de ' +
+                  wiki.sitename +
+                  ': ' +
+                  res.saved.added +
+                  (res.saved.added === 1 ? ' tramo.' : ' tramos.'),
+            { type: res.saved.already ? 'info' : 'success' }
+          );
+        } catch (error) {
+          btn.disabled = false;
+          notifyError(error);
+        }
+      };
+      li.append(btn);
+      list.append(li);
+    }
+    box.append(p, list);
+    return box;
+  }
+
+  async function searchCommunity(button) {
+    button.disabled = true;
+    const label = button.textContent;
+    button.textContent = 'Buscando…';
+    try {
+      communityState = await request(guideUrl(game.key) + '/community');
+      renderOfflineSection();
+    } catch (error) {
+      notifyError(error);
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+
+  function communityResultBox() {
+    const box = document.createElement('div');
+    box.className = 'guide-wiki-result guide-community-result';
+    const p = document.createElement('p');
+    if (!communityState.guides.length) {
+      p.textContent =
+        'Todavía no hay guías de la comunidad para «' +
+        game.name +
+        '». Si armaste pistas sobre una guía de StrategyWiki o Fandom, exportala y compartila: ';
+      const link = document.createElement('a');
+      link.href = 'https://github.com/jmiguez78/viciodromo/tree/main/guias';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'cómo sumar una guía';
+      p.append(link, document.createTextNode('.'));
+      box.append(p);
+      return box;
+    }
+    p.textContent = 'Guías compartidas por otros jugadores:';
+    const list = document.createElement('ul');
+    list.className = 'guide-fandom-pages';
+    for (const entry of communityState.guides) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'button small';
+      btn.textContent = 'Descargar «' + entry.title + '» (' + entry.license + ')';
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await request(guideUrl(game.key) + '/community/download', jsonRequest('POST', { file: entry.file }));
+          communityState = null;
+          await loadGuideSummary();
+          await reloadTab();
+          notify('Guía de la comunidad descargada.', { type: 'success' });
+        } catch (error) {
+          btn.disabled = false;
+          notifyError(error);
+        }
+      };
+      li.append(btn);
+      list.append(li);
+    }
+    box.append(p, list);
+    return box;
+  }
+
+  async function exportActiveGuide(button) {
+    button.disabled = true;
+    try {
+      const doc = await request(guideUrl(game.key) + '/items/' + encodeURIComponent(data.activeGuide.id) + '/export');
+      const blob = new Blob([JSON.stringify(doc, null, 2) + '\n'], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      const slug =
+        game.name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'guia';
+      link.download = slug + '.vicioguia.json';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+      notify('Guía exportada con sus pistas. Se comparte bajo ' + doc.license + ', con su atribución.', {
+        type: 'success'
+      });
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   async function saveViewerPage(button) {
@@ -979,8 +1161,8 @@ export async function loadGuideTab(panel, game) {
     hint.textContent = data.activeGuide
       ? 'Elegí entre Pistas graduales o Solución completa por tramo, sin spoilers.'
       : data.viewerSupported
-        ? 'Descargá una guía libre de StrategyWiki, guardá una página abierta en la ventana de guía (Ctrl+S) o importá un archivo propio.'
-        : 'Descargá una guía libre de StrategyWiki o importá un archivo propio (.txt, .md, .html).';
+        ? 'Descargá una guía libre (StrategyWiki, Fandom o de la comunidad), guardá una página abierta en la ventana de guía (Ctrl+S) o importá un archivo propio.'
+        : 'Descargá una guía libre (StrategyWiki, Fandom o de la comunidad) o importá un archivo propio (.txt, .md, .html, .vicioguia.json).';
     titleWrap.append(title, hint);
 
     const toolbar = document.createElement('div');
@@ -1038,9 +1220,23 @@ export async function loadGuideTab(panel, game) {
     };
     toolbar.append(wikiBtn);
 
+    const fandomBtn = document.createElement('button');
+    fandomBtn.type = 'button';
+    fandomBtn.className = 'button small';
+    fandomBtn.textContent = 'Buscar en Fandom';
+    fandomBtn.onclick = () => searchFandomWiki(fandomBtn);
+    toolbar.append(fandomBtn);
+
+    const communityBtn = document.createElement('button');
+    communityBtn.type = 'button';
+    communityBtn.className = 'button small';
+    communityBtn.textContent = 'Guías de la comunidad';
+    communityBtn.onclick = () => searchCommunity(communityBtn);
+    toolbar.append(communityBtn);
+
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
-    fileInput.accept = '.txt,.md,.html,.htm';
+    fileInput.accept = '.txt,.md,.html,.htm,.json';
     fileInput.hidden = true;
     fileInput.onchange = async () => {
       const file = fileInput.files?.[0];
@@ -1075,6 +1271,16 @@ export async function loadGuideTab(panel, game) {
       saveBtn.title = 'Guarda la página abierta en la ventana de guía (también con Ctrl+S en esa ventana)';
       saveBtn.onclick = () => saveViewerPage(saveBtn);
       toolbar.append(saveBtn);
+    }
+
+    if (data.activeGuide?.shareable) {
+      const exportBtn = document.createElement('button');
+      exportBtn.type = 'button';
+      exportBtn.className = 'button small';
+      exportBtn.innerHTML = icon('download') + '<span>Exportar</span>';
+      exportBtn.title = 'Guarda la guía con tus pistas en un .vicioguia.json para compartirla (licencia libre)';
+      exportBtn.onclick = () => exportActiveGuide(exportBtn);
+      toolbar.append(exportBtn);
     }
 
     if (data.activeGuide) {
@@ -1142,6 +1348,8 @@ export async function loadGuideTab(panel, game) {
       box.append(...wikiMissingNotice());
       offlineCard.append(box);
     }
+    if (fandomState) offlineCard.append(fandomResultBox());
+    if (communityState) offlineCard.append(communityResultBox());
 
     if (data.activeGuide && data.activeGuide.sections?.length) {
       const sections = data.activeGuide.sections;
@@ -1970,6 +2178,36 @@ export async function loadGuideTab(panel, game) {
           if (src.url) {
             const link = document.createElement('a');
             link.href = src.url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'Ver original';
+            attribution.append(link);
+          }
+        } else if (src.type === 'fandom' || src.type === 'shared') {
+          const original = src.original || src;
+          const where =
+            original.sitename ||
+            original.site ||
+            (original.type === 'strategywiki' ? 'StrategyWiki' : 'fuente original');
+          const via =
+            src.type === 'shared' ? (src.via === 'comunidad' ? 'Guía de la comunidad · ' : 'Guía compartida · ') : '';
+          const section = data.activeGuide.sections.find((item) => item.id === selectedSectionId);
+          attribution.append(
+            document.createTextNode(
+              via +
+                'Fuente: ' +
+                where +
+                ' (' +
+                (original.authors || src.authors || 'colaboradores') +
+                ') · Licencia ' +
+                (src.license || original.license) +
+                ' · '
+            )
+          );
+          const href = section?.page || src.url || original.url;
+          if (href) {
+            const link = document.createElement('a');
+            link.href = href;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.textContent = 'Ver original';

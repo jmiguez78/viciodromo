@@ -1,5 +1,13 @@
 # Registro de cambios
 
+## 0.49.0
+
+**Guías de pistas y soluciones, quinta parte: guías compartidas y Fandom.**
+
+- **Wikis de Fandom.** **Buscar en Fandom** encuentra la wiki del juego o de su saga (por ejemplo, la de _A Plague Tale_ para _Requiem_) y lee su licencia antes de ofrecer nada: sólo se descargan wikis CC BY-SA o CC BY; las NonCommercial se explican y se sugiere «Guardar página». Elegís las páginas que son guía y cada una se suma como tramos, con la wiki, la licencia y enlace al original. También aparece como **Probar en Fandom** cuando StrategyWiki no tiene el juego.
+- **Exportar e importar `.vicioguia.json`.** Las guías de licencia libre (StrategyWiki, Fandom o compartidas) se exportan con sus preguntas y pistas, manuales o armadas con IA, y con su atribución. **Importar archivo** acepta esos `.vicioguia.json`. Las copias personales (archivos propios y páginas guardadas) nunca se exportan.
+- **Guías de la comunidad.** Nuevo botón que busca en el catálogo del repositorio (carpeta `guias/`, por App ID de Steam, set de MAME o nombre) y descarga la guía con un clic. Cómo sumar una guía: `guias/README.md`; `npm run guias` valida las guías y regenera el índice.
+
 ## 0.48.1
 
 **Guías para juegos que StrategyWiki no cubre.**

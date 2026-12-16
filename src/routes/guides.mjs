@@ -177,6 +177,7 @@ export function guidesRoutes(router, d) {
     }
     const result = await d.guides.importFile(game, {
       filename: payload.filename,
+      copy: payload.copy === true,
       content: payload.content,
       title: typeof payload.title === 'string' ? payload.title : ''
     });

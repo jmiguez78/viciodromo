@@ -13,6 +13,7 @@ import {
   downloadStrategyWikiGuide,
   searchStrategyWiki
 } from './guide-sources/strategywiki.mjs';
+import { importPdf } from './guide-pdf.mjs';
 import { importGuideFile, importSavedPage } from './guide-import.mjs';
 import { downloadFandomPage, searchFandom } from './guide-sources/fandom.mjs';
 import {
@@ -247,6 +248,7 @@ function normalizeEntry(entry) {
         .slice(0, MAX_NOTES_PER_GAME)
     : [];
   return {
+    bookmarks: { ...entry?.bookmarks },
     currentSection,
     currentSectionId,
     activeGuideId,
@@ -260,6 +262,26 @@ function normalizeEntry(entry) {
     updatedAt: typeof entry?.updatedAt === 'string' ? entry.updatedAt : null,
     notes
   };
+}
+
+// La entrada activa conserva el formato anterior. Las demás se guardan al cambiar de documento.
+function activate(entry, id) {
+  if (entry.activeGuideId === id) return;
+  const fields = [
+    'currentSection',
+    'currentSectionId',
+    'mode',
+    'showFutureTitles',
+    'skipSpoilerConfirm',
+    'revealedSections',
+    'revealedAnswers',
+    'revealedHints'
+  ];
+  if (entry.activeGuideId) entry.bookmarks[entry.activeGuideId] = Object.fromEntries(fields.map((k) => [k, entry[k]]));
+  const next = normalizeEntry(entry.bookmarks[id]);
+  for (const field of fields) entry[field] = next[field];
+  delete entry.bookmarks[id];
+  entry.activeGuideId = id;
 }
 
 export function createGuides({
@@ -402,7 +424,7 @@ export function createGuides({
     });
     await updateProgressStore((store) => {
       const current = normalizeEntry(store.games[guide.gameKey]);
-      current.activeGuideId = guide.id;
+      activate(current, guide.id);
       current.updatedAt = iso();
       store.games[guide.gameKey] = current;
       return store;
@@ -454,6 +476,9 @@ export function createGuides({
           title: item.title,
           lang: item.lang,
           source: item.source,
+          download: item.download
+            ? { total: item.download.total, pending: item.download.pending.length, failed: item.download.failed }
+            : null,
           shareable: isShareable(item),
           sections: applyAntiSpoiler(item.sections, entry)
         };
@@ -485,11 +510,16 @@ export function createGuides({
       const current = normalizeEntry(store.games[key]);
       if ('activeGuideId' in patch) {
         if (patch.activeGuideId === null || patch.activeGuideId === '') {
-          current.activeGuideId = null;
+          activate(
+            current,
+            Object.values(idx.guides)
+              .filter((g) => g.gameKey === key)
+              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id ?? null
+          );
         } else {
           const meta = idx.guides[patch.activeGuideId];
           if (!meta || meta.gameKey !== key) throw notFound('No se encontró esa guía para este juego.');
-          current.activeGuideId = meta.id;
+          activate(current, meta.id);
         }
       }
       if ('currentSectionId' in patch) {
@@ -652,6 +682,7 @@ export function createGuides({
 
   async function searchStrategyWikiForGame(game) {
     const result = await searchStrategyWiki(game, { fetchImpl, offline });
+    if (result.approximate) return result;
     await updateIndex((idx) => {
       idx.availability[game.key] = {
         ...(idx.availability[game.key] ?? {}),
@@ -668,28 +699,48 @@ export function createGuides({
   }
 
   async function downloadStrategyWiki(game, { pageTitle = null } = {}) {
-    const guide = await downloadStrategyWikiGuide(game, { pageTitle, fetchImpl, offline, now });
+    const idx = await readIndex();
+    const prior = Object.values(idx.guides)
+      .reverse()
+      .find((g) => g.gameKey === game.key && g.source?.type === 'strategywiki' && g.source.pageTitle === pageTitle);
+    const existing = prior ? await readItem(prior.id) : null;
+    if (existing?.download?.pending.length === 0) return saveImport(game, existing);
+    const guide = await downloadStrategyWikiGuide(game, { pageTitle, fetchImpl, offline, now, existing });
+    if (existing?.download && JSON.stringify(await readItem(existing.id)) !== JSON.stringify(existing))
+      throw conflict('La guía cambió durante la descarga. Volvé a intentar.');
+    if (!existing?.download) return saveImport(game, guide);
     const meta = await saveGuideItem(guide);
     log('info', 'guias', `Guía descargada de StrategyWiki para ${game.key}: ${guide.sections.length} tramos`);
     return { meta, ...(await forGame(game)) };
   }
 
-  async function importFile(game, { filename, content, title = '' }) {
+  async function saveImport(game, guide, copy = false) {
+    const prior = await readItem(guide.id);
+    if (prior) {
+      if (copy) {
+        guide.id = 'copy-' + crypto.randomUUID();
+        guide.title += ' (copia)';
+      } else {
+        await updateProgress(game.key, { activeGuideId: guide.id });
+        return { reused: true, meta: (await readIndex()).guides[guide.id], ...(await forGame(game)) };
+      }
+    }
+    const meta = await saveGuideItem(guide);
+    return { meta, ...(await forGame(game)) };
+  }
+
+  async function importFile(game, { filename, content, title = '', copy = false }) {
     let guide;
     try {
       guide = /\.json$/i.test(String(filename))
         ? importVicioguia(content, { gameKey: game.key, origin: 'archivo', now })
-        : importGuideFile({ filename, content, title, gameKey: game.key, now });
+        : /\.pdf$/i.test(filename)
+          ? await importPdf({ filename, content, title, gameKey: game.key, now })
+          : importGuideFile({ filename, content, title, gameKey: game.key, now });
     } catch (error) {
       throw badRequest(error.message);
     }
-    const meta = await saveGuideItem(guide);
-    log(
-      'info',
-      'guias',
-      `Guía importada (${guide.source.filename ?? filename}) para ${game.key}: ${guide.sections.length} tramos`
-    );
-    return { meta, ...(await forGame(game)) };
+    return saveImport(game, guide, copy);
   }
 
   // Página guardada desde la ventana de guía (0.48.1): las páginas de una misma guía se suman como tramos nuevos.
@@ -767,35 +818,47 @@ export function createGuides({
 
   let communityCache = null;
   async function communityIndex({ refresh = false } = {}) {
-    if (offline) throw new Error('Sin conexión (modo de prueba).');
-    if (!refresh && communityCache && now() - communityCache.at < 60 * 60 * 1000) return communityCache.entries;
-    const response = await fetchImpl(COMMUNITY_INDEX_URL, { signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error(`El catálogo de la comunidad respondió ${response.status}.`);
-    const entries = validateCommunityIndex(await response.json());
-    communityCache = { at: now(), entries };
-    return entries;
+    if (!refresh && communityCache && now() - communityCache.at < 60 * 60 * 1000) return communityCache;
+    if (!offline) {
+      try {
+        const response = await fetchImpl(COMMUNITY_INDEX_URL, { signal: AbortSignal.timeout(15000) });
+        if (!response.ok) throw Error('HTTP ' + response.status);
+        const data = await response.json();
+        if (!Array.isArray(data?.guides)) throw Error('Índice inválido');
+        communityCache = { at: now(), entries: validateCommunityIndex(data), local: false };
+        if (communityCache.entries.length) return communityCache;
+        communityCache = null;
+      } catch (error) {
+        log('warn', 'guias', 'Catálogo remoto no disponible: ' + error.message);
+      }
+    }
+    const data = JSON.parse(await fs.readFile(new URL('../guias/index.json', import.meta.url), 'utf8'));
+    return { entries: validateCommunityIndex(data), local: true };
   }
 
   async function communityForGame(game) {
-    const entries = await communityIndex();
-    return { guides: matchCommunityGuides(entries, game), total: entries.length };
+    const { entries, local } = await communityIndex();
+    return { guides: matchCommunityGuides(entries, game), total: entries.length, local };
   }
 
   async function downloadCommunity(game, file) {
-    const entries = await communityIndex();
-    if (!entries.some((entry) => entry.file === file))
+    const { entries, local } = await communityIndex();
+    if (!matchCommunityGuides(entries, game).some((entry) => entry.file === file))
       throw notFound('Esa guía no está en el catálogo de la comunidad.');
-    const response = await fetchImpl(communityFileUrl(file), { signal: AbortSignal.timeout(20000) });
-    if (!response.ok) throw new Error(`La guía de la comunidad respondió ${response.status}.`);
+    let content;
+    if (local) content = await fs.readFile(new URL('../guias/' + file, import.meta.url), 'utf8');
+    else {
+      const response = await fetchImpl(communityFileUrl(file), { signal: AbortSignal.timeout(20000) });
+      if (!response.ok) throw Error('La guía de la comunidad respondió ' + response.status);
+      content = await response.text();
+    }
     let guide;
     try {
-      guide = importVicioguia(await response.text(), { gameKey: game.key, origin: 'comunidad', now });
+      guide = importVicioguia(content, { gameKey: game.key, origin: 'comunidad', now });
     } catch (error) {
       throw badRequest(error.message);
     }
-    const meta = await saveGuideItem(guide);
-    log('info', 'guias', `Guía de la comunidad (${file}) para ${game.key}: ${guide.sections.length} tramos`);
-    return { meta, ...(await forGame(game)) };
+    return saveImport(game, guide, false);
   }
 
   async function deleteGuide(gameKey, guideId) {
@@ -813,11 +876,10 @@ export function createGuides({
     await updateProgressStore((store) => {
       const current = normalizeEntry(store.games[gameKey]);
       if (current.activeGuideId === guideId) {
-        current.activeGuideId = nextActive;
-        current.currentSectionId = null;
-        current.revealedSections = [];
-        store.games[gameKey] = current;
+        activate(current, nextActive);
       }
+      delete current.bookmarks[guideId];
+      store.games[gameKey] = current;
       return store;
     });
     onChange(await summary());
@@ -857,16 +919,27 @@ export function createGuides({
       if (idx.guides[guideId]) idx.guides[guideId].sectionCount = reordered.length;
       return idx;
     });
-    if (!mergeWithPrevious && typeof title === 'string') {
-      await updateProgressStore((store) => {
-        const current = normalizeEntry(store.games[gameKey]);
-        if (current.currentSectionId === sectionId) {
-          current.currentSection = cleanSection(title);
-          store.games[gameKey] = current;
+    await updateProgressStore((store) => {
+      const current = normalizeEntry(store.games[gameKey]);
+      const position = current.activeGuideId === guideId ? current : current.bookmarks[guideId];
+      if (position) {
+        const target = reordered[mergeWithPrevious ? index - 1 : index];
+        if (position.currentSectionId === sectionId) {
+          position.currentSectionId = target.id;
+          position.currentSection = cleanSection(target.title);
         }
-        return store;
-      });
-    }
+        if (mergeWithPrevious) {
+          position.revealedSections = position.revealedSections.filter((id) => id !== sectionId);
+          const move = (k) => (k.startsWith(sectionId + '/') ? target.id + k.slice(sectionId.length) : k);
+          position.revealedHints = Object.fromEntries(
+            Object.entries(position.revealedHints).map(([k, v]) => [move(k), v])
+          );
+          position.revealedAnswers = position.revealedAnswers.map(move);
+        }
+        store.games[gameKey] = current;
+      }
+      return store;
+    });
     return reordered;
   }
 

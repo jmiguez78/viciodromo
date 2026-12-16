@@ -30,7 +30,9 @@ test('Biblioteca en tabla con filtros', async ({ page }) => {
   await page.locator('#views button').last().click();
   await page.click('#toggle-filters');
   await stable(page);
-  await expect(page).toHaveScreenshot('biblioteca-tabla.png');
+  await expect(page).toHaveScreenshot(
+    process.platform === 'win32' ? 'biblioteca-tabla-win32.png' : 'biblioteca-tabla.png'
+  );
 });
 
 test('página del juego', async ({ page }) => {
@@ -45,7 +47,10 @@ test('Configuración', async ({ page }) => {
   await show(page, 'settings');
   await stable(page);
   // La versión cambia en cada publicación: se tapa.
-  await expect(page).toHaveScreenshot('configuracion.png', { fullPage: true, mask: [page.locator('#update-status')] });
+  await expect(page).toHaveScreenshot(process.platform === 'win32' ? 'configuracion-win32.png' : 'configuracion.png', {
+    fullPage: true,
+    mask: [page.locator('#update-status')]
+  });
 });
 
 test('modo sala', async ({ page }) => {

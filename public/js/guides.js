@@ -379,6 +379,10 @@ async function openCouchGuide(gameKey) {
       request(guideUrl(gameKey) + '/progress', jsonRequest('PUT', { currentSectionId: sections[idx].id }))
         .then(() => request(guideUrl(gameKey)))
         .then((fresh) => {
+          if (data.activeGuide?.id !== fresh.activeGuide?.id) {
+            selectedSectionId = null;
+            showOriginalSections.clear();
+          }
           data = fresh;
           renderDialog();
         })
@@ -943,7 +947,8 @@ export async function loadGuideTab(panel, game) {
       open.onclick = () => openGuideForGame(game, { url: gamefaqs.url });
       actions.append(open);
     } else {
-      next.textContent = 'Podés importar una guía que tengas guardada (.txt, .md o .html) o usar los enlaces de abajo.';
+      next.textContent =
+        'Podés importar una guía que tengas guardada (.txt, .md, .html o PDF con texto) o usar los enlaces de abajo.';
     }
     if (!fandomState) {
       const fandom = document.createElement('button');
@@ -1054,6 +1059,12 @@ export async function loadGuideTab(panel, game) {
     const box = document.createElement('div');
     box.className = 'guide-wiki-result guide-community-result';
     const p = document.createElement('p');
+    if (communityState.local) {
+      const notice = document.createElement('p');
+      notice.textContent =
+        'Se está usando el catálogo incluido con la aplicación. El catálogo en línea está vacío o no está disponible.';
+      box.append(notice);
+    }
     if (!communityState.guides.length) {
       p.textContent =
         'Todavía no hay guías de la comunidad para «' +
@@ -1162,7 +1173,7 @@ export async function loadGuideTab(panel, game) {
       ? 'Elegí entre Pistas graduales o Solución completa por tramo, sin spoilers.'
       : data.viewerSupported
         ? 'Descargá una guía libre (StrategyWiki, Fandom o de la comunidad), guardá una página abierta en la ventana de guía (Ctrl+S) o importá un archivo propio.'
-        : 'Descargá una guía libre (StrategyWiki, Fandom o de la comunidad) o importá un archivo propio (.txt, .md, .html, .vicioguia.json).';
+        : 'Descargá una guía libre (StrategyWiki, Fandom o de la comunidad) o importá un archivo propio (.txt, .md, .html, PDF con texto o .vicioguia.json).';
     titleWrap.append(title, hint);
 
     const toolbar = document.createElement('div');
@@ -1190,23 +1201,33 @@ export async function loadGuideTab(panel, game) {
       toolbar.append(select);
     }
 
+    const download = data.activeGuide?.download;
+    const resume = download?.pending > 0;
+    const wikiTitle = resume ? data.activeGuide.source.pageTitle : data.availability?.pageTitle;
+    const wikiLabel = resume
+      ? 'Continuar descarga'
+      : wikiTitle
+        ? 'Descargar de StrategyWiki'
+        : 'Buscar en StrategyWiki';
     const wikiBtn = document.createElement('button');
     wikiBtn.type = 'button';
     wikiBtn.className = 'button small';
-    wikiBtn.textContent = data.availability?.available ? 'Descargar de StrategyWiki' : 'Buscar en StrategyWiki';
+    wikiBtn.textContent = wikiLabel;
     wikiBtn.onclick = async () => {
       wikiBtn.disabled = true;
       try {
-        if (data.availability?.available && data.availability?.pageTitle) {
+        if (wikiTitle) {
           wikiBtn.textContent = 'Descargando…';
-          await request(
-            guideUrl(game.key) + '/strategywiki/download',
-            jsonRequest('POST', { pageTitle: data.availability.pageTitle })
-          );
+          await request(guideUrl(game.key) + '/strategywiki/download', jsonRequest('POST', { pageTitle: wikiTitle }));
           wikiSearchState = null;
           await loadGuideSummary();
           await reloadTab();
-          notify('Guía descargada de StrategyWiki.', { type: 'success' });
+          notify(
+            data.activeGuide?.download?.pending
+              ? 'Descarga parcial guardada. Podés continuar cuando quieras.'
+              : 'Guía guardada en este equipo.',
+            { type: 'success' }
+          );
         } else {
           wikiBtn.textContent = 'Buscando…';
           wikiSearchState = await request(guideUrl(game.key) + '/strategywiki/search', { method: 'POST' });
@@ -1215,7 +1236,7 @@ export async function loadGuideTab(panel, game) {
       } catch (error) {
         notifyError(error);
         wikiBtn.disabled = false;
-        wikiBtn.textContent = data.availability?.available ? 'Descargar de StrategyWiki' : 'Buscar en StrategyWiki';
+        wikiBtn.textContent = wikiLabel;
       }
     };
     toolbar.append(wikiBtn);
@@ -1236,22 +1257,41 @@ export async function loadGuideTab(panel, game) {
 
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
-    fileInput.accept = '.txt,.md,.html,.htm,.json';
+    fileInput.accept = '.txt,.md,.html,.htm,.json,.pdf';
     fileInput.hidden = true;
     fileInput.onchange = async () => {
       const file = fileInput.files?.[0];
       fileInput.value = '';
       if (!file) return;
-      if (file.name.toLowerCase().endsWith('.pdf')) {
-        notify('Por ahora se pueden importar guías en .txt, .md o .html (no .pdf).', { type: 'error' });
-        return;
-      }
       try {
-        const content = await file.text();
-        await request(guideUrl(game.key) + '/import', jsonRequest('POST', { filename: file.name, content }));
+        if (file.size > 4000000) throw Error('El archivo supera los 4 MB.');
+        const content = /\.pdf$/i.test(file.name)
+          ? await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result.split(',')[1]);
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(file);
+            })
+          : await file.text();
+        const send = (copy) =>
+          request(guideUrl(game.key) + '/import', jsonRequest('POST', { filename: file.name, content, copy }));
+        let result = await send(false);
+        if (
+          result.reused &&
+          window.confirm(
+            'Ya tenés esta guía. ¿Querés importar una copia aparte? Si cancelás, se abre la existente con tus cambios.'
+          )
+        )
+          result = await send(true);
         await loadGuideSummary();
         await reloadTab();
-        notify('Guía importada: ' + file.name, { type: 'success' });
+        const skipped = result.meta?.source?.skipped;
+        notify(
+          result.reused
+            ? 'Se conservó la guía existente.'
+            : 'Guía importada: ' + file.name + (skipped ? ' · Páginas sin texto omitidas: ' + skipped : ''),
+          { type: 'success' }
+        );
       } catch (error) {
         notifyError(error);
       }
@@ -1308,13 +1348,32 @@ export async function loadGuideTab(panel, game) {
 
     head.append(titleWrap, toolbar);
     offlineCard.append(head);
+    if (download) {
+      const status = document.createElement('p');
+      status.className = 'guide-wiki-result';
+      status.setAttribute('role', 'status');
+      status.textContent =
+        'StrategyWiki · ' +
+        (download.total - download.pending) +
+        ' de ' +
+        download.total +
+        ' subpáginas guardadas.' +
+        (resume ? ' Quedan ' + download.pending + '. Se descargan hasta 20 por vez.' : '') +
+        (download.failed ? ' Fallaron ' + download.failed + ' en el último intento. Se volverán a intentar.' : '');
+      offlineCard.append(status);
+    }
 
     if (wikiSearchState) {
       const box = document.createElement('div');
       box.className = 'guide-wiki-result';
       if (wikiSearchState.found) {
         const p = document.createElement('p');
-        p.textContent = 'Encontramos «' + wikiSearchState.pageTitle + '» en StrategyWiki.';
+        p.textContent =
+          (wikiSearchState.approximate
+            ? 'Coincidencia aproximada. Verificá la edición antes de descargar «'
+            : 'Encontramos «') +
+          wikiSearchState.pageTitle +
+          '» en StrategyWiki.';
         const dl = document.createElement('button');
         dl.type = 'button';
         dl.className = 'button small primary';
@@ -1330,7 +1389,12 @@ export async function loadGuideTab(panel, game) {
             wikiSearchState = null;
             await loadGuideSummary();
             await reloadTab();
-            notify('Guía descargada de StrategyWiki.', { type: 'success' });
+            notify(
+              data.activeGuide?.download?.pending
+                ? 'Descarga parcial guardada. Podés continuar cuando quieras.'
+                : 'Guía guardada en este equipo.',
+              { type: 'success' }
+            );
           } catch (error) {
             dl.disabled = false;
             dl.textContent = 'Descargar para leer sin conexión';

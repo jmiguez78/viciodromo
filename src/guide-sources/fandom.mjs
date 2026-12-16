@@ -76,7 +76,9 @@ async function wikiApi(sub, params, { fetchImpl = globalThis.fetch, offline = fa
   if (response.status >= 300 && response.status < 400) return null;
   if (response.status === 404 || response.status === 410) return null;
   if (!response.ok) throw new Error(`Fandom respondió ${response.status}.`);
-  return response.json().catch(() => null);
+  const data = await response.json();
+  if (data.error) throw Error('Fandom no pudo responder. Volvé a intentar.');
+  return data;
 }
 
 async function wikiInfo(sub, opts) {
@@ -132,18 +134,23 @@ export function wikiMatchesGame(info, game, results = []) {
 }
 
 export async function searchFandom(game, opts = {}) {
+  let failed = false;
   for (const sub of fandomSubdomains(game)) {
     let info;
     try {
       info = await wikiInfo(sub, opts);
     } catch {
+      failed = true;
       continue;
     }
     if (!info) continue;
     const search = (srsearch) =>
       wikiApi(sub, { action: 'query', list: 'search', srnamespace: '0', srlimit: '20', srsearch }, opts)
         .then((data) => data?.query?.search ?? [])
-        .catch(() => []);
+        .catch(() => {
+          failed = true;
+          return [];
+        });
     const byName = await search(candidateNames(game)[0] ?? '');
     if (!wikiMatchesGame(info, game, byName)) continue;
     if (!info.allowed) return { found: true, wiki: info, pages: [] };
@@ -153,8 +160,10 @@ export async function searchFandom(game, opts = {}) {
       ...byName
     ];
     const pages = rankFandomPages(results, game).map((title) => ({ title, url: fandomPageUrl(sub, title) }));
+    if (!pages.length && failed) break;
     return { found: true, wiki: info, pages };
   }
+  if (failed) throw Error('No se pudo consultar Fandom. Revisá la conexión y volvé a intentar.');
   return { found: false };
 }
 

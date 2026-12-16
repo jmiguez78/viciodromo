@@ -6,6 +6,8 @@ Viciódromo se distribuye bajo la licencia MIT (ver [LICENSE](LICENSE)). Incluye
 
 | Componente | Versión | Licencia | Dónde está el texto completo |
 | --- | --- | --- | --- |
+| [PDF.js](https://github.com/mozilla/pdf.js) | 6.5.438 | Apache-2.0 | `node_modules/pdfjs-dist/LICENSE` |
+| [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas) | 1.2.1 | MIT | `node_modules/@napi-rs/canvas/LICENSE` |
 | [Electron](https://www.electronjs.org/) (con Chromium y Node.js) | 45 | MIT; Chromium y Node.js, varias licencias abiertas | `LICENSE.electron.txt` y `LICENSES.chromium.html`, junto al ejecutable descomprimido |
 | [steam-games-mcp](https://www.npmjs.com/package/steam-games-mcp) | 0.17.0 | MIT (© 2026 Grinv) | `node_modules/steam-games-mcp/LICENSE` |
 | [@modelcontextprotocol/core](https://github.com/modelcontextprotocol/typescript-sdk) y [@modelcontextprotocol/server](https://github.com/modelcontextprotocol/typescript-sdk) | 2.3.1 | Apache-2.0 (las contribuciones anteriores, MIT) | `node_modules/@modelcontextprotocol/*/LICENSE` |

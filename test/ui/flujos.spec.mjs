@@ -455,7 +455,7 @@ test('guía fase 2: importar archivo, lectura por tramos, antispoiler y filtro C
   await expect(panel.locator('[data-guide-mode=hints]')).toHaveAttribute('aria-pressed', 'true');
   await panel.locator('.guide-offline-actions button', { hasText: 'Quitar guía' }).click();
   await expect(panel.locator('.guide-reader')).toHaveCount(0);
-  await panel.locator('.guide-section-form button', { hasText: 'Limpiar' }).click();
+  await expect(panel.locator('.guide-section-form button', { hasText: 'Limpiar' })).toBeHidden();
   await expect(panel.locator('.guide-section-form input')).toHaveValue('');
 });
 
@@ -595,5 +595,5 @@ test('guía fase 4: ventana flotante, QR celular, Continuar y modo sala con mand
   await page.locator('#game-page [role=tab]', { hasText: 'Guía' }).click();
   await panel.locator('.guide-offline-actions button', { hasText: 'Quitar guía' }).click();
   await expect(panel.locator('.guide-reader')).toHaveCount(0);
-  await panel.locator('.guide-section-form button', { hasText: 'Limpiar' }).click();
+  await expect(panel.locator('.guide-section-form button', { hasText: 'Limpiar' })).toBeHidden();
 });

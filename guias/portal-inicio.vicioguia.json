@@ -1,0 +1,61 @@
+{
+  "format": "vicioguia",
+  "version": 1,
+  "title": "Portal · Primeras tres cámaras",
+  "game": {
+    "name": "Portal",
+    "steamAppId": 400
+  },
+  "lang": "es",
+  "license": "CC0",
+  "attribution": "Texto original para Viciódromo",
+  "source": {
+    "type": "original",
+    "authors": "Viciódromo",
+    "license": "CC0"
+  },
+  "sections": [
+    {
+      "title": "00 · La puerta",
+      "solution": "Poné el cubo sobre el botón rojo y cruzá la puerta mientras el cubo lo mantiene presionado.",
+      "questions": [
+        {
+          "title": "¿Cómo mantengo abierta la puerta?",
+          "hints": [
+            "Mirá qué cambia al pisar el botón rojo."
+          ],
+          "answerQuote": "Poné el cubo sobre el botón rojo y cruzá la puerta mientras el cubo lo mantiene presionado.",
+          "origin": "manual"
+        }
+      ]
+    },
+    {
+      "title": "01 · Portales alternados",
+      "solution": "Esperá a ver el cubo por el portal. Cruzá, recogelo y volvé al centro. Cuando aparezca la sala del botón, cruzá con el cubo y dejalo encima. Volvé al centro y esperá el turno de la salida.",
+      "questions": [
+        {
+          "title": "¿Cómo llevo el cubo hasta el botón?",
+          "hints": [
+            "El portal cambia de habitación a intervalos regulares."
+          ],
+          "answerQuote": "Esperá a ver el cubo por el portal. Cruzá, recogelo y volvé al centro. Cuando aparezca la sala del botón, cruzá con el cubo y dejalo encima. Volvé al centro y esperá el turno de la salida.",
+          "origin": "manual"
+        }
+      ]
+    },
+    {
+      "title": "02 · El primer dispositivo",
+      "solution": "Recogé el dispositivo. Ubicá el portal naranja que da acceso a la salida y creá uno azul sobre una superficie clara a tu alcance. Cruzá el azul.",
+      "questions": [
+        {
+          "title": "¿Dónde pongo el portal azul?",
+          "hints": [
+            "Buscá primero el extremo naranja de la conexión."
+          ],
+          "answerQuote": "Recogé el dispositivo. Ubicá el portal naranja que da acceso a la salida y creá uno azul sobre una superficie clara a tu alcance. Cruzá el azul.",
+          "origin": "manual"
+        }
+      ]
+    }
+  ]
+}

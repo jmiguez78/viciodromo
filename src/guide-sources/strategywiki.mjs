@@ -1,5 +1,6 @@
 // Fuente libre StrategyWiki (CC BY-SA 4.0 / 3.0) vía API de MediaWiki: búsqueda, comprobación en lotes para la
 // búsqueda nocturna y descarga por subpáginas o encabezados con atribución visible.
+import crypto from 'node:crypto';
 import { htmlToMarkdown, sanitizeSectionTitle, splitHtmlIntoSections } from '../guide-sanitize.mjs';
 
 export const STRATEGYWIKI_API = 'https://strategywiki.org/w/api.php';
@@ -115,7 +116,15 @@ export function buildStrategyWikiGuide({
   retrievedAt = new Date().toISOString()
 }) {
   return {
-    id: 'sw-' + slugId(gameKey + '-' + pageTitle),
+    id:
+      'sw-' +
+      slugId(pageTitle) +
+      '-' +
+      crypto
+        .createHash('sha256')
+        .update(gameKey + '\n' + pageTitle)
+        .digest('hex')
+        .slice(0, 16),
     gameKey,
     title: String(title || pageTitle).trim(),
     lang: 'en',
@@ -151,12 +160,22 @@ async function apiGet(params, { fetchImpl = globalThis.fetch, offline = false } 
 export async function searchStrategyWiki(game, { fetchImpl = globalThis.fetch, offline = false } = {}) {
   const candidates = candidateNames(game);
   if (!candidates.length) return { found: false };
+  const exact = (await checkStrategyWikiBatch([game], { fetchImpl, offline })).get(game.key);
+  if (exact?.available) return { found: true, ...exact, title: exact.pageTitle };
   const data = await apiGet(
     { action: 'query', list: 'search', srnamespace: '0', srlimit: '10', srsearch: candidates[0] },
     { fetchImpl, offline }
   );
   const match = pickSearchMatch(data?.query?.search ?? [], candidates);
-  return match ? { found: true, ...match } : { found: false };
+  return match
+    ? {
+        found: true,
+        ...match,
+        approximate: !candidates.some(
+          (c) => normalizeTitle(c) === normalizeTitle(match.title.replace(/\/Walkthrough$/i, ''))
+        )
+      }
+    : { found: false };
 }
 
 export async function checkStrategyWikiBatch(games = [], { fetchImpl = globalThis.fetch, offline = false } = {}) {
@@ -171,24 +190,32 @@ export async function checkStrategyWikiBatch(games = [], { fetchImpl = globalThi
       if (!name) continue;
       const base = name.replace(/ /g, '_');
       const walk = `${base}/Walkthrough`;
-      titles.push(walk, base);
-      lookup.set(walk.toLowerCase(), game.key);
-      lookup.set(base.toLowerCase(), game.key);
+      for (const title of [walk, base]) {
+        const key = title.toLowerCase();
+        if (!lookup.has(key)) {
+          titles.push(title);
+          lookup.set(key, []);
+        }
+        lookup.get(key).push(game.key);
+      }
     }
     if (!titles.length) continue;
     const data = await apiGet({ action: 'query', titles: titles.join('|'), redirects: '1' }, { fetchImpl, offline });
+    if (!Array.isArray(data?.query?.pages))
+      throw Error('StrategyWiki no pudo comprobar los títulos. Volvé a intentar.');
     const normalized = new Map((data?.query?.normalized ?? []).map((n) => [n.to, n.from]));
     const redirects = new Map((data?.query?.redirects ?? []).map((r) => [r.to, r.from]));
     for (const page of data?.query?.pages ?? []) {
       if (page.missing) continue;
       const original = redirects.get(page.title) ?? normalized.get(page.title) ?? page.title;
-      const key =
+      const keys =
         lookup.get(original.replace(/ /g, '_').toLowerCase()) ??
         lookup.get(page.title.replace(/ /g, '_').toLowerCase());
-      if (!key) continue;
-      const prev = result.get(key);
-      if (!prev || page.title.endsWith('/Walkthrough')) {
-        result.set(key, { available: true, pageTitle: page.title, url: wikiPageUrl(page.title) });
+      for (const key of keys ?? []) {
+        const prev = result.get(key);
+        if (!prev || page.title.endsWith('/Walkthrough')) {
+          result.set(key, { available: true, pageTitle: page.title, url: wikiPageUrl(page.title) });
+        }
       }
     }
     for (const game of slice) {
@@ -228,41 +255,38 @@ export async function downloadStrategyWikiGuide(
     fetchImpl = globalThis.fetch,
     offline = false,
     pauseMs = 200,
+    existing = null,
     maxSubpages = 20,
     now = Date.now
   } = {}
 ) {
+  if (existing?.download) return continueDownload(existing, { fetchImpl, offline, pauseMs, maxSubpages });
   let target = pageTitle;
   if (!target) {
     const search = await searchStrategyWiki(game, { fetchImpl, offline });
     if (!search.found) throw new Error('No se encontró una guía para este juego en StrategyWiki.');
+    if (search.approximate) throw Error('Confirmá la edición antes de descargar.');
     target = search.pageTitle;
   }
   const main = await parsePage(target, { fetchImpl, offline });
   const resolvedTitle = main.title || target;
   const timestamp = await revisionTimestamp(resolvedTitle, { fetchImpl, offline });
-  const subpages = extractWalkthroughSubpages(main.text, resolvedTitle, { max: maxSubpages });
-  let sections = [];
-  if (subpages.length >= 2) {
-    const pause = () => (pauseMs ? new Promise((resolve) => setTimeout(resolve, pauseMs)) : null);
-    for (const sub of subpages) {
-      try {
-        await pause();
-        const parsed = await parsePage(sub, { fetchImpl, offline });
-        const md = htmlToMarkdown(parsed.text, { baseUrl: STRATEGYWIKI_BASE });
-        if (!md) continue;
-        const rawName = sub.includes('/') ? sub.split('/').slice(1).join(' · ') : sub;
-        sections.push({ title: rawName.replace(/_/g, ' '), solution: md });
-      } catch {
-        /* una subpágina rota no frena el resto de la guía */
-      }
-    }
+  const subpages = extractWalkthroughSubpages(main.text, resolvedTitle, { max: Infinity }).filter(
+    (p) => p !== resolvedTitle
+  );
+  const sections = subpages.length ? [] : splitHtmlIntoSections(main.text, game.name, { baseUrl: STRATEGYWIKI_BASE });
+  if (
+    subpages.length &&
+    main.text
+      .replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, '')
+      .replace(/<[^>]*>/g, '')
+      .trim()
+  ) {
+    const solution = htmlToMarkdown(main.text, { baseUrl: STRATEGYWIKI_BASE });
+    if (solution) sections.push({ title: 'Índice y recorrido', solution });
   }
-  if (!sections.length) {
-    sections = splitHtmlIntoSections(main.text, game.name, { baseUrl: STRATEGYWIKI_BASE });
-  }
-  if (!sections.length) throw new Error('La página de StrategyWiki no tenía contenido legible.');
-  return buildStrategyWikiGuide({
+  if (!sections.length && !subpages.length) throw Error('La página de StrategyWiki no tenía contenido legible.');
+  const guide = buildStrategyWikiGuide({
     gameKey: game.key,
     title: game.name,
     pageTitle: resolvedTitle,
@@ -271,4 +295,41 @@ export async function downloadStrategyWikiGuide(
     sections,
     retrievedAt: new Date(now()).toISOString().slice(0, 10)
   });
+
+  if (!subpages.length) return guide;
+  guide.download = { total: subpages.length, pending: subpages, pages: subpages, failed: 0 };
+  return continueDownload(guide, { fetchImpl, offline, pauseMs, maxSubpages });
+}
+
+async function continueDownload(existing, { fetchImpl, offline, pauseMs, maxSubpages }) {
+  const { total, pending, pages } = existing.download;
+  if (!pending.length) return existing;
+  const sections = [...existing.sections];
+  let number = Math.max(0, ...sections.map((s) => Number(s.id.slice(1)) || 0));
+  const failed = [];
+  for (const page of pending.slice(0, maxSubpages)) {
+    if (pauseMs) await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    try {
+      const parsed = await parsePage(page, { fetchImpl, offline });
+      const solution = htmlToMarkdown(parsed.text, { baseUrl: STRATEGYWIKI_BASE });
+      if (!solution) throw Error('Página vacía');
+      sections.push({
+        id: 's' + String(++number).padStart(2, '0'),
+        sourceOrder: pages.indexOf(page) + 1,
+        order: sections.length + 1,
+        title: sanitizeSectionTitle(page.split('/').slice(1).join(' · '), 'Tramo ' + number),
+        solution
+      });
+    } catch {
+      failed.push(page);
+    }
+  }
+  if (!sections.length) throw Error('No se pudo guardar ninguna página. Volvé a intentar.');
+  // Los reintentos vuelven a su lugar en el índice sin cambiar los identificadores ya guardados.
+  sections.sort((a, b) => (a.sourceOrder ?? 0) - (b.sourceOrder ?? 0));
+  return {
+    ...existing,
+    sections: sections.map((section, i) => ({ ...section, order: i + 1 })),
+    download: { total, pages, pending: [...pending.slice(maxSubpages), ...failed], failed: failed.length }
+  };
 }

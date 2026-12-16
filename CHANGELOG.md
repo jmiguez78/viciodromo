@@ -1,5 +1,14 @@
 # Registro de cambios
 
+## 0.50.0
+
+**Guías por documento y descargas reanudables**
+
+- Cada guía recuerda el tramo actual y las pistas reveladas. Al unir tramos se conserva la posición. Al importar el mismo archivo podés conservar tus cambios o crear otra copia.
+- Importá PDF con texto de hasta 4 MB y 1000 páginas. La lectura es local, sin OCR.
+- StrategyWiki prioriza el título exacto, distingue ediciones aproximadas y permite continuar en tandas de 20 subpáginas. Fandom avisa si falla la consulta.
+- Si el catálogo en línea no está disponible, se ofrece el incluido con la aplicación. Incluye una guía para las primeras tres cámaras de Portal.
+
 ## 0.49.0
 
 **Guías de pistas y soluciones, quinta parte: guías compartidas y Fandom.**

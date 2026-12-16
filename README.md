@@ -130,7 +130,11 @@ No hay telemetría ni cuentas propias. Las únicas conexiones son a Steam, IGDB,
 
 ## Desarrollo
 
-Se necesita Node.js 22 y `npm install`. La interfaz es HTML, CSS y JavaScript sin compilación; la aplicación de escritorio usa Electron.
+Para desarrollar, usá Node.js 22.22.2 o posterior de la serie 22 y ejecutá `npm ci`. Si usás la serie 24, necesitás 24.15.0 o posterior para `node-gyp`.
+
+Los ajustes de `overrides` en `package.json` permiten usar `tar` 8 con una versión de `node-gyp` compatible con su API de extracción. Revisalos cuando `electron-builder` y `@electron/rebuild` actualicen esas dependencias.
+
+La interfaz es HTML, CSS y JavaScript sin compilación; la aplicación de escritorio usa Electron.
 
 | Comando           | Acción                                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------------------------- |

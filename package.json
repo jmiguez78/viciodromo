@@ -91,6 +91,7 @@
     "steam-games-mcp": "0.17.0"
   },
   "overrides": {
-    "tar@7": "8.1.9"
+    "tar@7": "8.1.9",
+    "node-gyp@12": "13.2.0"
   }
 }

@@ -162,3 +162,93 @@ export function importGuideFile({ filename, content, title = '', gameKey, now = 
     sections
   };
 }
+
+// ── Páginas guardadas desde la ventana de guía (0.48.1) ─────────────────────────────────────────────
+// Para juegos que StrategyWiki no cubre: el jugador abre una guía (GameFAQs, IGN, una wiki) en la ventana de guía y
+// la guarda con «Guardar página» o Ctrl+S. Es una copia personal hecha a mano, una página por vez, igual que
+// guardarla desde el navegador: queda sólo en esta PC y nunca se exporta ni se comparte.
+
+const SITE_SUFFIXES = [
+  /\s*[-|–·:]\s*GameFAQs\s*$/i,
+  /\s*[-|–·]\s*IGN\s*$/i,
+  /\s*[-|–·]\s*Fandom\s*$/i,
+  /\s*[-|–·]\s*Steam Community\s*$/i
+];
+
+// Las páginas de una misma guía comparten este grupo: GameFAQs /faqs/<id>, IGN /wikis/<juego>, guías de Steam por id;
+// en otros sitios, la ruta sin consulta ni fragmento.
+export function savedPageGroup(rawUrl) {
+  let url;
+  try {
+    url = new URL(String(rawUrl ?? ''));
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:') return null;
+  const host = url.hostname.replace(/^www\./, '').toLowerCase();
+  const pathName = url.pathname.replace(/\/+$/, '');
+  const faq = pathName.match(/^(.*\/faqs\/\d+)/);
+  if (host.endsWith('gamefaqs.gamespot.com') && faq) return host + faq[1];
+  const wiki = pathName.match(/^(\/wikis\/[^/]+)/);
+  if (host.endsWith('ign.com') && wiki) return host + wiki[1];
+  const steamGuide = url.searchParams.get('id');
+  if (host === 'steamcommunity.com' && pathName.startsWith('/sharedfiles/filedetails') && steamGuide) {
+    return host + '/sharedfiles/' + steamGuide;
+  }
+  return host + pathName;
+}
+
+export function cleanPageTitle(value, fallback = 'Guía guardada') {
+  let title = String(value ?? '').trim();
+  for (const suffix of SITE_SUFFIXES) title = title.replace(suffix, '');
+  return sanitizeSectionTitle(title, fallback);
+}
+
+// page = { url, title, heading, kind: 'html' | 'txt', content } tal como lo captura la ventana de guía.
+// existing = la guía ya guardada del mismo grupo (si la hay): las páginas nuevas se suman al final, así los tramos
+// anteriores conservan su id y las pistas y el «Acá estoy» siguen valiendo.
+export function importSavedPage({ page, gameKey, existing = null, now = Date.now }) {
+  const group = savedPageGroup(page?.url);
+  if (!group) throw new Error('Sólo se pueden guardar páginas https:// abiertas en la ventana de guía.');
+  const content = typeof page?.content === 'string' ? page.content : '';
+  if (!content.trim()) throw new Error('La página está vacía o todavía no terminó de cargar.');
+  if (Buffer.byteLength(content, 'utf8') > MAX_IMPORT_BYTES) throw new Error('La página supera el límite de 4 MB.');
+  if (content.includes('\0')) throw new Error('La página no contiene texto legible.');
+  const url = new URL(page.url);
+  const pageUrl = url.origin + url.pathname + url.search;
+  const site = url.hostname.replace(/^www\./, '');
+  const pageTitle = cleanPageTitle(page.heading || page.title, site);
+  const sections =
+    page.kind === 'txt'
+      ? detectTxtSections(content, pageTitle)
+      : splitHtmlIntoSections(content, pageTitle, { baseUrl: url.origin });
+  if (!sections.length) throw new Error('No se encontró texto de guía en esa página.');
+  const id = 'web-' + crypto.createHash('sha1').update(`${gameKey}:${group}`).digest('hex').slice(0, 12);
+  const pages = Array.isArray(existing?.source?.pages) ? existing.source.pages : [];
+  if (existing && pages.includes(pageUrl)) return { guide: existing, added: 0, already: true };
+  const previous = Array.isArray(existing?.sections) ? existing.sections : [];
+  const lastNumber = previous.reduce((max, s) => Math.max(max, Number(String(s.id).replace(/\D/g, '')) || 0), 0);
+  const appended = sections.map((section, index) => ({
+    ...section,
+    id: 's' + String(lastNumber + index + 1).padStart(2, '0'),
+    order: previous.length + index + 1,
+    page: pageUrl
+  }));
+  const guide = {
+    id,
+    gameKey,
+    title: existing?.title || cleanPageTitle(page.title, site),
+    lang: 'personal',
+    source: {
+      type: 'web',
+      site,
+      url: existing?.source?.url || pageUrl,
+      pages: [...pages, pageUrl],
+      authors: 'Autores de ' + site,
+      license: 'Copia personal (se queda en esta PC)',
+      retrievedAt: new Date(now()).toISOString().slice(0, 10)
+    },
+    sections: [...previous, ...appended]
+  };
+  return { guide, added: appended.length, already: false };
+}

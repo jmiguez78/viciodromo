@@ -67,3 +67,31 @@ test('sin publicaciones, sin conexión o con un enlace raro no rompe ni avisa', 
   });
   assert.equal((await weird.check()).url, null);
 });
+
+test('con la cuota agotada busca la versión estable en el mismo repositorio', async () => {
+  const base = 'https://github.com/yo/x/releases';
+  for (const status of [403, 429]) {
+    const fetchImpl = async (url, options) => {
+      if (url.startsWith('https://api.github.com/')) return new Response(null, { status });
+      assert.equal(url, base + '/latest');
+      assert.equal(options.redirect, 'manual');
+      return Response.redirect(base + '/tag/v0.50.0');
+    };
+    const result = await createUpdates({ current: '0.44.0', repository: 'yo/x', fetchImpl }).check();
+    assert.equal(result.newer, true);
+    assert.equal(result.latest, '0.50.0');
+    assert.equal(result.url, base + '/tag/v0.50.0');
+  }
+});
+
+test('la consulta alternativa rechaza otro repositorio o una versión preliminar', async () => {
+  for (const path of ['otro/x/releases/tag/v1.0.0', 'yo/x/releases/tag/v1.0.0-beta']) {
+    const fetchImpl = async (url) =>
+      url.startsWith('https://api.github.com/')
+        ? new Response(null, { status: 403 })
+        : Response.redirect('https://github.com/' + path);
+    const result = await createUpdates({ current: '0.44.0', repository: 'yo/x', fetchImpl }).check();
+    assert.equal(result.available, false);
+    assert.equal(result.error, 'GitHub respondió 403');
+  }
+});

@@ -1,7 +1,7 @@
 {
   "name": "viciodromo",
   "productName": "Viciódromo",
-  "version": "0.49.0",
+  "version": "0.50.0",
   "main": "src/electron-main.mjs",
   "private": true,
   "type": "module",
@@ -43,6 +43,7 @@
     "artifactName": "Viciodromo-${version}.${ext}",
     "files": [
       "public/**/*",
+      "guias/*.json",
       "src/**/*",
       "package.json",
       "LICENSE",
@@ -86,6 +87,11 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
+    "pdfjs-dist": "^6.5.438",
     "steam-games-mcp": "0.17.0"
+  },
+  "overrides": {
+    "tar@7": "8.1.9",
+    "node-gyp@12": "13.2.0"
   }
 }

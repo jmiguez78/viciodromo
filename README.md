@@ -41,6 +41,16 @@ Es un lanzador para Windows, con instalador o portable (sin instalar), y sin pub
 
 Con **Seguir**, en la página de cada juego, la pestaña **Novedades** junta lo que publica el estudio y lo que dice la prensa. Viciódromo busca en Wikidata los canales del juego (sitio oficial, Bluesky, YouTube y la ficha de Steam, aunque lo tengas en otra tienda) y suma las notas de 3DJuegos, Vandal, IGN Latinoamérica y Eurogamer.es que lo nombran. En los juegos de Steam, Epic y Xbox también avisa cuando se instaló una versión nueva, y si usás MAME, cuando sale una versión más nueva. Las fuentes se pueden destildar o agregar a mano, y por juego elegís qué entra (solo oficial, oficial y prensa, o todo, que suma ofertas, el subreddit y un buscador abierto de noticias) o lo silenciás 30 días. La sección **Novedades** de la barra lateral junta las de todos tus juegos con filtros, e Inicio suma la fila **Novedades de tus juegos**; las sin leer se ven como un número sobre la portada. En **Configuración → Novedades** elegís los medios (también en inglés), si se muestran las ofertas y si Viciódromo sigue solo los juegos que abrís. Si tenés IGDB conectado, también usa sus datos para encontrar canales. Opcionalmente, avisa con una notificación de Windows y, con tu clave de Anthropic, traduce al español las novedades en inglés. Revisa al abrirse, cada seis horas y en la búsqueda nocturna; no pide cuenta ni clave.
 
+## Guías y recorridos
+
+En la ficha de un juego, abrí **Guía**. Elegí **Buscar en StrategyWiki**, **Buscar en Fandom** o **Guías de la comunidad**. Si no se puede leer el catálogo remoto o está vacío, se usa el incluido con Viciódromo. Incluye las primeras tres cámaras de Portal.
+
+- **StrategyWiki** prioriza el título exacto. Revisá el nombre de la edición si aparece una coincidencia aproximada. Para recorridos largos, **Continuar descarga** guarda hasta 20 subpáginas más por tanda y vuelve a intentar las pendientes. El contador cubre los enlaces internos detectados en la página elegida. Puede incluir controles o temas generales. Las imágenes externas pueden requerir conexión.
+- **Con guía** distingue los recorridos de las páginas informativas y los artículos incompletos. Podés guardar estos últimos como referencia. La clasificación de las wikis se basa en el título, los encabezados y los avisos de contenido pendiente. Revisá la edición y el alcance del texto.
+- **Fandom** prioriza capítulos y misiones. Con el identificador de Steam del juego también podés consultar guías públicas y abrirlas en línea. Los enlaces a Eliteguías y Gamepressure inician búsquedas web.
+- **Importar archivo** admite TXT, Markdown, HTML, PDF con texto y `.vicioguia.json` de hasta 4 MB. Los PDF se procesan en tu computadora, con un límite de 1000 páginas y 4 MB de texto extraído. Cada página legible forma un tramo. Para escaneos, aplicá OCR antes de importar. Si repetís un archivo podés abrir la guía editada o crear una copia independiente.
+- Marcá **Acá estoy** para ocultar los tramos siguientes. Cada documento conserva su posición, modo y pistas al cambiar de guía. Las notas son comunes al juego. Al quitar una guía se elimina su posición y se recupera la de la siguiente.
+
 ## Tus capturas y videos
 
 La pestaña **Tus capturas** de cada juego muestra las imágenes y los videos que sacaste jugando, de la más nueva a la más vieja, con un visor a pantalla completa y «Mostrar en la carpeta». Inicio suma la fila **Tus últimas capturas** (sólo imágenes). Se leen de donde las guarda cada programa, sin copiarlas:
@@ -122,7 +132,11 @@ No hay telemetría ni cuentas propias. Las únicas conexiones son a Steam, IGDB,
 
 ## Desarrollo
 
-Se necesita Node.js 22 y `npm install`. La interfaz es HTML, CSS y JavaScript sin compilación; la aplicación de escritorio usa Electron.
+Para desarrollar, usá Node.js 22.22.2 o posterior de la serie 22 y ejecutá `npm ci`. Si usás la serie 24, necesitás 24.15.0 o posterior para `node-gyp`.
+
+Los ajustes de `overrides` en `package.json` permiten usar `tar` 8 con una versión de `node-gyp` compatible con su API de extracción. Revisalos cuando `electron-builder` y `@electron/rebuild` actualicen esas dependencias.
+
+La interfaz es HTML, CSS y JavaScript sin compilación; la aplicación de escritorio usa Electron.
 
 | Comando           | Acción                                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------------------------- |

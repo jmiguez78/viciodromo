@@ -1,4 +1,16 @@
 {
   "version": 1,
-  "guides": []
+  "guides": [
+    {
+      "file": "portal-inicio.vicioguia.json",
+      "title": "Portal · Primeras tres cámaras",
+      "game": "Portal",
+      "names": [],
+      "steamAppId": 400,
+      "lang": "es",
+      "license": "CC0",
+      "sections": 3,
+      "questions": 3
+    }
+  ]
 }

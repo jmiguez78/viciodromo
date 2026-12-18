@@ -120,7 +120,7 @@ export function importVicioguia(text, { gameKey, origin = 'archivo', now = Date.
   const title = sanitizeSectionTitle(doc.title || doc.game?.name, 'Guía compartida');
   const digest = crypto
     .createHash('sha1')
-    .update(`${gameKey}:${title}:${doc.source?.url ?? ''}`)
+    .update(JSON.stringify([gameKey, origin, doc]))
     .digest('hex')
     .slice(0, 12);
   return {

@@ -3,6 +3,11 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, openApp, openGame, show, test } from './helpers.mjs';
 
 async function audit(page) {
+  // La entrada de la página anima la opacidad desde cero. Medir el contraste al terminar.
+  await page.evaluate(async () => {
+    const transitions = document.getAnimations().filter((animation) => animation.animationName === 'page-in');
+    await Promise.allSettled(transitions.map((animation) => animation.finished));
+  });
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   const serious = result.violations.filter((item) => ['serious', 'critical'].includes(item.impact));
   return serious.map((item) => `${item.id}: ${item.nodes.length} elementos (${item.nodes[0]?.target.join(' ')})`);

@@ -2,6 +2,7 @@
 // salvo excepciones por wiki: antes de descargar se lee la licencia de esa wiki por la API de MediaWiki
 // (siteinfo → rightsinfo) y sólo se aceptan CC BY-SA y CC BY; las NonCommercial o sin licencia declarada se rechazan.
 // Las imágenes de las wikis no son libres: se muestran enlazadas al sitio y no se guardan.
+import { classifyWiki } from '../guide-quality.mjs';
 import crypto from 'node:crypto';
 import { sanitizeSectionTitle, splitHtmlIntoSections } from '../guide-sanitize.mjs';
 import { candidateNames, normalizeTitle } from './strategywiki.mjs';
@@ -12,7 +13,51 @@ const MAX_CANDIDATES = 8;
 const NAMESPACE =
   /^(Category|File|Image|Template|User|Talk|Help|Special|Module|MediaWiki|Forum|Blog|User blog|Message Wall|Thread|Board|Map)( talk)?:/i;
 const GUIDE_WORDS =
-  /walkthrough|guide|gu[ií]a|chapter|cap[ií]tulo|mission|misi[oó]n|level|nivel|quest|act\b|episode|puzzle/i;
+  /\b(?:walkthroughs?|guides?|gu[ií]as?|chapters?|cap[ií]tulos?|missions?|misi[oó]n|misiones|levels?|niveles?|nivel|quests?|acts?|episodes?|puzzles?|bosses|collectibles|objetivos?|solutions?)\b/i;
+const secondary =
+  /\b(?:soundtrack|gallery|galer[ií]a|artbook|art of|banda sonora|kickstarter|trailer|beta|wiki|merchandise|music|credits|wallpapers?)\b/i;
+const categoryNames = (items) =>
+  (items ?? []).map((c) =>
+    String(c.title ?? c['*'] ?? c.category ?? c)
+      .replace(/^Category:/i, '')
+      .replaceAll('_', ' ')
+  );
+
+// A diferencia de los títulos de tienda, los paréntesis en las categorías indican la entrega.
+const normalizeContext = (value) => normalizeTitle(value.replace(/[()]/g, ' '));
+function belongsElsewhere(game, title, categories = [], lead = '') {
+  const name = normalizeTitle(candidateNames(game)[0] ?? game.name);
+  const series = normalizeTitle(game.name.split(/\s*[:–—]\s*/)[0]);
+  const text = normalizeTitle(title);
+  const labels = categoryNames(categories);
+  const context = normalizeContext([title, ...labels].join(' '));
+  // Las wikis de una saga usan categorías por entrega, incluso para páginas de título genérico.
+  if (name === 'hollow knight' && /\bsilksong\b/.test(context + ' ' + normalizeTitle(lead))) return true;
+  if (name.includes('silksong') && labels.some((c) => /\(Hollow Knight\)$/i.test(c)) && !context.includes('silksong'))
+    return true;
+  const gameCategories = labels.filter((c) => GUIDE_WORDS.test(c));
+  if (gameCategories.some((c) => normalizeContext(c).includes(name)) && name !== series) return false;
+  if (
+    name !== series &&
+    labels.some(
+      (c) => normalizeTitle(c).startsWith(series + ' ') && GUIDE_WORDS.test(c) && !normalizeContext(c).includes(name)
+    )
+  )
+    return true;
+  const numbered = /^(.*) (?:\d+|ii|iii|iv|v|vi|vii|viii|ix|x)$/;
+  const root = name.match(numbered)?.[1] ?? name;
+  for (const part of [text, ...labels.map(normalizeContext)]) {
+    const pos = (' ' + part + ' ').indexOf(' ' + root + ' ');
+    if (pos < 0) continue;
+    const suffix = part.slice(pos + root.length).trim();
+    const edition = suffix.match(/^(\d+|ii|iii|iv|v|vi|vii|viii|ix|x)\b/)?.[1];
+    if (edition && root + ' ' + edition !== name && !name.startsWith(root + ' ' + edition + ' ')) return true;
+    if (/^(dlc|expansion|expansion pack|expansi[oó]n)\b/i.test(suffix)) return true;
+  }
+  return (
+    title.toLowerCase().startsWith(game.name.toLowerCase() + ': ') && !GUIDE_WORDS.test(title.slice(game.name.length))
+  );
+}
 
 export const fandomBase = (sub) => `https://${sub}.fandom.com`;
 export const fandomPageUrl = (sub, pageTitle) =>
@@ -76,7 +121,9 @@ async function wikiApi(sub, params, { fetchImpl = globalThis.fetch, offline = fa
   if (response.status >= 300 && response.status < 400) return null;
   if (response.status === 404 || response.status === 410) return null;
   if (!response.ok) throw new Error(`Fandom respondió ${response.status}.`);
-  return response.json().catch(() => null);
+  const data = await response.json();
+  if (data.error) throw Error('Fandom no pudo responder. Volvé a intentar.');
+  return data;
 }
 
 async function wikiInfo(sub, opts) {
@@ -93,25 +140,45 @@ async function wikiInfo(sub, opts) {
 }
 
 // Páginas candidatas a guía dentro de la wiki: primero las que dicen Walkthrough/Guide/Chapter o el nombre del juego.
-export function rankFandomPages(results = [], game) {
+function rankedPages(results, game) {
   const names = candidateNames(game).map(normalizeTitle);
-  const scored = [];
   const seen = new Set();
+  const scored = [];
   for (const item of results) {
-    const title = String(item?.title ?? '').trim();
-    if (!title || seen.has(title) || NAMESPACE.test(title)) continue;
+    const title = String(item.title ?? '').trim();
+    const cats = categoryNames(item.categories);
+    const snippet = String(item.snippet ?? '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 180);
+    if (
+      !title ||
+      seen.has(title) ||
+      NAMESPACE.test(title) ||
+      secondary.test(title) ||
+      belongsElsewhere(game, title, cats, snippet)
+    )
+      continue;
     seen.add(title);
     const norm = normalizeTitle(title);
-    let score = 0;
-    if (GUIDE_WORDS.test(title)) score += 50;
-    if (/walkthrough|gu[ií]a/i.test(title)) score += 30;
-    if (names.some((name) => norm.includes(name))) score += 20;
-    scored.push({ title, score });
+    const related = cats.find((c) => GUIDE_WORDS.test(c));
+    const specific = names.some((n) => [title, ...cats].some((c) => normalizeContext(c).includes(n)));
+    const playable = /\b(?:missions?|quests?|chapters?|capítulos?|levels?|puzzles?)\b/i.test(
+      [title, ...cats].join(' ')
+    );
+    const score =
+      (playable ? 20 : 0) +
+      (/walkthrough|gu[ií]a paso a paso/i.test(title) ? 100 : 0) +
+      (GUIDE_WORDS.test(title) || related ? 55 : 0) +
+      (specific ? 25 : 0) +
+      (GUIDE_WORDS.test(snippet) ? 15 : 0);
+    scored.push({ title, score, category: related ?? cats[0] ?? '', preview: snippet, verified: specific });
   }
-  return scored
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 12)
-    .map((item) => item.title);
+  return scored.sort((a, b) => b.score - a.score).slice(0, 12);
+}
+export function rankFandomPages(results = [], game) {
+  return rankedPages(results, game).map((p) => p.title);
 }
 
 // ¿La wiki es de este juego (o de su saga)? Su nombre contiene el del juego o de la saga, o su buscador encuentra el
@@ -132,18 +199,23 @@ export function wikiMatchesGame(info, game, results = []) {
 }
 
 export async function searchFandom(game, opts = {}) {
+  let failed = false;
   for (const sub of fandomSubdomains(game)) {
     let info;
     try {
       info = await wikiInfo(sub, opts);
     } catch {
+      failed = true;
       continue;
     }
     if (!info) continue;
     const search = (srsearch) =>
       wikiApi(sub, { action: 'query', list: 'search', srnamespace: '0', srlimit: '20', srsearch }, opts)
         .then((data) => data?.query?.search ?? [])
-        .catch(() => []);
+        .catch(() => {
+          failed = true;
+          return [];
+        });
     const byName = await search(candidateNames(game)[0] ?? '');
     if (!wikiMatchesGame(info, game, byName)) continue;
     if (!info.allowed) return { found: true, wiki: info, pages: [] };
@@ -152,9 +224,26 @@ export async function searchFandom(game, opts = {}) {
       ...(await search('walkthrough')),
       ...byName
     ];
-    const pages = rankFandomPages(results, game).map((title) => ({ title, url: fandomPageUrl(sub, title) }));
+    const titles = [
+      ...new Set(results.map((r) => r.title).filter((t) => t && !NAMESPACE.test(t) && !secondary.test(t)))
+    ].slice(0, 40);
+    const categories = new Map();
+    if (titles.length) {
+      const details = await wikiApi(
+        sub,
+        { action: 'query', titles: titles.join('|'), prop: 'categories', cllimit: 'max' },
+        opts
+      );
+      for (const p of details?.query?.pages ?? []) categories.set(p.title, p.categories);
+    }
+    const pages = rankedPages(
+      results.map((r) => ({ ...r, categories: categories.get(r.title) ?? r.categories })),
+      game
+    ).map((p) => ({ ...p, url: fandomPageUrl(sub, p.title) }));
+    if (!pages.length && failed) break;
     return { found: true, wiki: info, pages };
   }
+  if (failed) throw Error('No se pudo consultar Fandom. Revisá la conexión y volvé a intentar.');
   return { found: false };
 }
 
@@ -172,11 +261,17 @@ export async function downloadFandomPage(game, { sub, pageTitle, existing = null
   }
   const data = await wikiApi(
     sub,
-    { action: 'parse', page: title, prop: 'text|revid|displaytitle', redirects: '1' },
+    { action: 'parse', page: title, prop: 'text|revid|displaytitle|categories', redirects: '1' },
     opts
   );
   if (!data?.parse?.text) throw new Error(data?.error?.info || 'No se pudo descargar esa página de Fandom.');
   const resolved = data.parse.title || title;
+  const lead = data.parse.text
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .slice(0, 350);
+  if (belongsElsewhere(game, resolved, data.parse.categories, lead))
+    throw Error('Esta página corresponde a otra entrega. Elegí una página del juego actual.');
   const pageUrl = fandomPageUrl(sub, resolved);
   const id = 'fd-' + crypto.createHash('sha1').update(`${game.key}:${sub}`).digest('hex').slice(0, 12);
   const pages = Array.isArray(existing?.source?.pages) ? existing.source.pages : [];
@@ -192,7 +287,9 @@ export async function downloadFandomPage(game, { sub, pageTitle, existing = null
     solution: section.solution,
     page: pageUrl
   }));
+  const quality = classifyWiki(resolved, data.parse.text);
   const guide = {
+    quality: existing?.quality === 'walkthrough' || quality === 'walkthrough' ? 'walkthrough' : quality,
     id,
     gameKey: game.key,
     title: existing?.title || `${game.name} · ${info.sitename}`,

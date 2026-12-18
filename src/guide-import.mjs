@@ -124,7 +124,7 @@ export function importGuideFile({ filename, content, title = '', gameKey, now = 
   const baseName = path.basename(String(filename ?? '').trim());
   const ext = path.extname(baseName).toLowerCase();
   if (ext === '.pdf') {
-    throw new Error('Por ahora se pueden importar guías en .txt, .md o .html (no .pdf).');
+    throw new Error('El lector de .txt, .md o .html requiere texto. Usá el importador de PDF para archivos binarios.');
   }
   if (!ALLOWED_GUIDE_EXTENSIONS.includes(ext)) {
     throw new Error('Formato no compatible. Elegí un archivo .txt, .md o .html.');

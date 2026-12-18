@@ -153,14 +153,14 @@ test('guideLinksFor arma enlaces directos seguros para Steam, otras tiendas y Ar
   const steamLinks = guideLinksFor({ platform: 'Steam', id: '613830', name: 'Chrono Trigger' });
   assert.deepEqual(
     steamLinks.map((item) => item.id),
-    ['gamefaqs', 'steam', 'strategywiki', 'youtube', 'ign']
+    ['gamefaqs', 'steam', 'strategywiki', 'youtube', 'ign', 'eliteguias', 'gamepressure']
   );
   assert.equal(steamLinks.find((item) => item.id === 'steam').url, 'https://steamcommunity.com/app/613830/guides/');
 
   const gogLinks = guideLinksFor({ platform: 'GOG Galaxy', id: '1', name: 'Hollow Knight' });
   assert.deepEqual(
     gogLinks.map((item) => item.id),
-    ['gamefaqs', 'strategywiki', 'youtube', 'ign']
+    ['gamefaqs', 'strategywiki', 'youtube', 'ign', 'eliteguias', 'gamepressure']
   );
   assert.ok(gogLinks.every((item) => item.url.startsWith('https://')));
 });

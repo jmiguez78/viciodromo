@@ -26,8 +26,25 @@ export function createUpdates({ current, repository, fetchImpl = globalThis.fetc
       signal: AbortSignal.timeout(10000)
     });
     if (response.status === 404) return { available: false, reason: 'Todavía no hay versiones publicadas.' };
-    if (!response.ok) throw new Error(`GitHub respondió ${response.status}`);
-    const release = await response.json();
+    let release;
+    if (response.status === 403 || response.status === 429) {
+      // La página pública apunta a la última versión estable incluso sin cuota de API.
+      const base = `https://github.com/${repository}/releases`;
+      const page = await fetchImpl(base + '/latest', {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000)
+      });
+      const url = page.headers.get('location') ?? '';
+      const prefix = base + '/tag/';
+      const tag = url.slice(prefix.length);
+      if (![301, 302, 303, 307, 308].includes(page.status) || !url.startsWith(prefix) || !parseVersion(tag)) {
+        throw new Error(`GitHub respondió ${response.status}`);
+      }
+      release = { tag_name: tag, html_url: url };
+    } else {
+      if (!response.ok) throw new Error(`GitHub respondió ${response.status}`);
+      release = await response.json();
+    }
     const latest = String(release.tag_name ?? '').replace(/^v/, '');
     return {
       available: true,

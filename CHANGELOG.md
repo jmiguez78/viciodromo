@@ -1,5 +1,12 @@
 # Registro de cambios
 
+## 0.50.1
+
+**Búsqueda de actualizaciones y mantenimiento de dependencias**
+
+- Si GitHub limita las consultas a su API, Viciódromo comprueba la última versión estable en la página pública del proyecto.
+- Se actualizaron las dependencias del actualizador y de las herramientas de empaquetado para corregir las alertas de seguridad.
+
 ## 0.50.0
 
 **Guías por documento y descargas reanudables**

@@ -1,5 +1,12 @@
 # Registro de cambios
 
+## 0.50.2
+
+**Corrección del desplazamiento en Inicio**
+
+- Al recargar con Ctrl + R, Inicio vuelve a la parte superior.
+- Se corrigieron los saltos de pantalla que podían aparecer al hacer clic en el fondo mientras se acomodaban las portadas.
+
 ## 0.50.1
 
 **Búsqueda de actualizaciones y mantenimiento de dependencias**

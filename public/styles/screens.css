@@ -1044,7 +1044,7 @@ La barra de la Biblioteca queda fija al bajar: buscar, cambiar de colección, or
   font-size: 12px;
 }
 /* Las portadas fuera de la pantalla no se pintan hasta acercarse. */
-.library.posters > .poster {
+.library.posters:not(.shelf-track) > .poster {
   content-visibility: auto;
   contain-intrinsic-size: auto 320px;
 }

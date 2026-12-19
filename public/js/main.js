@@ -34,6 +34,10 @@ import { loadIgdb, loadMame, loadPortable, loadSchedule, loadSettings } from './
 import { state } from './state.js';
 import { initializeSteamUI, loadSteamSettings } from './steam.js';
 
+// Siempre arrancamos en Inicio. Chromium podría restaurar el scroll de la pantalla anterior
+// si las filas se dibujan antes de que termine la carga del documento.
+history.scrollRestoration = 'manual';
+
 // Título de cada página y palabras con las que la paleta de comandos la encuentra.
 export const pageMeta = {
   home: ['Inicio', 'inicio para jugar ahora'],

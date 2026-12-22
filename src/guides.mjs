@@ -372,6 +372,54 @@ export function createGuides({
     await fs.rename(temp, target);
   }
 
+  // Los cambios de una misma guía van en fila: cada uno relee el archivo dentro de la fila y lo escribe antes de que
+  // empiece el siguiente. Así armar pistas con IA, traducir y editar preguntas a la vez no se pisan.
+  const itemQueues = new Map();
+  function withItem(id, task) {
+    const previous = itemQueues.get(id) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(task);
+    itemQueues.set(id, next);
+    next
+      .finally(() => {
+        if (itemQueues.get(id) === next) itemQueues.delete(id);
+      })
+      .catch(() => {});
+    return next;
+  }
+
+  // Lectura directa del disco, sin caché: dentro de la fila hace falta la última versión escrita.
+  async function readItemFresh(id) {
+    try {
+      return JSON.parse(await fs.readFile(itemPath(id), 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
+  // Relee la guía en la fila, aplica change(item) y guarda lo que devuelva.
+  function changeItem(gameKey, guideId, change) {
+    return withItem(guideId, async () => {
+      const item = await readItemFresh(guideId).catch(() => null);
+      if (!item || item.gameKey !== gameKey) throw notFound('No se encontró esa guía.');
+      const { item: next, result } = await change(item);
+      await writeItem(next);
+      return result;
+    });
+  }
+
+  // Igual, para un tramo: change(section, context) devuelve { section, result }.
+  function changeSection(gameKey, guideId, sectionId, change) {
+    return changeItem(gameKey, guideId, async (item) => {
+      const sections = Array.isArray(item.sections) ? [...item.sections] : [];
+      const index = sections.findIndex((s) => s.id === sectionId);
+      if (index < 0) throw notFound('No se encontró ese tramo.');
+      const { section, result } = await change(sections[index], { item, sections, index });
+      sections[index] = section;
+      return { item: { ...item, sections }, result };
+    });
+  }
+
   async function summary() {
     const [idx, prog] = await Promise.all([readIndex(), readProgress()]);
     const records = await Promise.all(
@@ -409,8 +457,18 @@ export function createGuides({
     return { withGuide, references, available, progress };
   }
 
-  async function saveGuideItem(guide) {
-    await writeItem(guide);
+  // expect: la versión de la guía sobre la que se armó «guide» (null si es nueva). Si mientras tanto la guía cambió
+  // (por ejemplo, se armaron pistas durante una descarga), no se pisa: se avisa para volver a intentar.
+  async function saveGuideItem(guide, { expect } = {}) {
+    await withItem(guide.id, async () => {
+      if (expect !== undefined) {
+        const current = await readItemFresh(guide.id).catch(() => null);
+        if (JSON.stringify(current) !== JSON.stringify(expect ?? null)) {
+          throw conflict('La guía cambió mientras se guardaba. Volvé a intentar.');
+        }
+      }
+      await writeItem(guide);
+    });
     const meta = {
       id: guide.id,
       gameKey: guide.gameKey,
@@ -727,10 +785,8 @@ export function createGuides({
     const existing = prior ? await readItem(prior.id) : null;
     if (existing?.download?.pending.length === 0) return saveImport(game, existing);
     const guide = await downloadStrategyWikiGuide(game, { pageTitle, fetchImpl, offline, now, existing });
-    if (existing?.download && JSON.stringify(await readItem(existing.id)) !== JSON.stringify(existing))
-      throw conflict('La guía cambió durante la descarga. Volvé a intentar.');
     if (!existing?.download) return saveImport(game, guide);
-    const meta = await saveGuideItem(guide);
+    const meta = await saveGuideItem(guide, { expect: existing });
     log('info', 'guias', `Guía descargada de StrategyWiki para ${game.key}: ${guide.sections.length} tramos`);
     return { meta, ...(await forGame(game)) };
   }
@@ -746,7 +802,7 @@ export function createGuides({
         return { reused: true, meta: (await readIndex()).guides[guide.id], ...(await forGame(game)) };
       }
     }
-    const meta = await saveGuideItem(guide);
+    const meta = await saveGuideItem(guide, { expect: null });
     return { meta, ...(await forGame(game)) };
   }
 
@@ -767,15 +823,16 @@ export function createGuides({
   // Página guardada desde la ventana de guía (0.48.1): las páginas de una misma guía se suman como tramos nuevos.
   async function savePage(game, page) {
     let result;
+    let existing;
     try {
       const probe = importSavedPage({ page, gameKey: game.key, now });
-      const existing = await readItem(probe.guide.id).catch(() => null);
+      existing = await readItemFresh(probe.guide.id).catch(() => null);
       result = existing?.gameKey === game.key ? importSavedPage({ page, gameKey: game.key, existing, now }) : probe;
     } catch (error) {
       throw badRequest(error.message);
     }
     if (!result.already) {
-      await saveGuideItem(result.guide);
+      await saveGuideItem(result.guide, { expect: existing });
       log('info', 'guias', `Página guardada (${result.guide.source.site}) para ${game.key}: +${result.added} tramos`);
     }
     return {
@@ -803,9 +860,10 @@ export function createGuides({
 
   async function downloadFandom(game, { sub, pageTitle }) {
     let result;
+    let existing;
     try {
       const id = 'fd-' + crypto.createHash('sha1').update(`${game.key}:${sub}`).digest('hex').slice(0, 12);
-      const existing = await readItem(id).catch(() => null);
+      existing = await readItemFresh(id).catch(() => null);
       result = await downloadFandomPage(game, {
         sub,
         pageTitle,
@@ -818,7 +876,7 @@ export function createGuides({
       throw badRequest(error.message);
     }
     if (!result.already) {
-      await saveGuideItem(result.guide);
+      await saveGuideItem(result.guide, { expect: existing });
       log('info', 'guias', `Página de Fandom (${sub}) para ${game.key}: +${result.added} tramos`);
     }
     return {
@@ -916,7 +974,22 @@ export function createGuides({
   }
 
   async function editSection(gameKey, guideId, sectionId, { title, mergeWithPrevious = false } = {}) {
-    const { item, sections, index } = await loadSectionContext(gameKey, guideId, sectionId);
+    const { reordered, index } = await changeItem(gameKey, guideId, (item) => {
+      const sections = Array.isArray(item.sections) ? [...item.sections] : [];
+      const index = sections.findIndex((s) => s.id === sectionId);
+      if (index < 0) throw notFound('No se encontró ese tramo.');
+      const reordered = mergeSections(sections, index, { title, mergeWithPrevious });
+      return { item: { ...item, sections: reordered }, result: { reordered, index } };
+    });
+    await updateIndex((idx) => {
+      if (idx.guides[guideId]) idx.guides[guideId].sectionCount = reordered.length;
+      return idx;
+    });
+    await moveProgressAfterEdit(gameKey, guideId, sectionId, { reordered, index, mergeWithPrevious });
+    return reordered;
+  }
+
+  function mergeSections(sections, index, { title, mergeWithPrevious }) {
     if (mergeWithPrevious) {
       if (index === 0) throw badRequest('El primer tramo no tiene uno anterior para unir.');
       const prev = sections[index - 1];
@@ -934,12 +1007,11 @@ export function createGuides({
     } else {
       throw badRequest('Indicá un título nuevo o si querés unir el tramo con el anterior.');
     }
-    const reordered = sections.map((s, idx) => ({ ...s, order: idx + 1 }));
-    await writeItem({ ...item, sections: reordered });
-    await updateIndex((idx) => {
-      if (idx.guides[guideId]) idx.guides[guideId].sectionCount = reordered.length;
-      return idx;
-    });
+    return sections.map((s, idx) => ({ ...s, order: idx + 1 }));
+  }
+
+  // Al renombrar o unir tramos, la posición guardada («Acá estoy» y pistas vistas) sigue al tramo.
+  async function moveProgressAfterEdit(gameKey, guideId, sectionId, { reordered, index, mergeWithPrevious }) {
     await updateProgressStore((store) => {
       const current = normalizeEntry(store.games[gameKey]);
       const position = current.activeGuideId === guideId ? current : current.bookmarks[guideId];
@@ -961,7 +1033,6 @@ export function createGuides({
       }
       return store;
     });
-    return reordered;
   }
 
   // ── Fase 3: Preguntas y pistas escalonadas (editor manual + IA opcional) ──
@@ -973,41 +1044,40 @@ export function createGuides({
   }
 
   async function addQuestion(gameKey, guideId, sectionId, payload) {
-    const { item, sections, index, section } = await loadSectionContext(gameKey, guideId, sectionId);
     const question = cleanQuestion(payload, { origin: 'manual' });
-    sections[index] = { ...section, questions: [...(section.questions ?? []), question] };
-    await writeItem({ ...item, sections });
-    return question;
+    return changeSection(gameKey, guideId, sectionId, (section) => ({
+      section: { ...section, questions: [...(section.questions ?? []), question] },
+      result: question
+    }));
   }
 
   async function updateQuestion(gameKey, guideId, sectionId, questionId, payload) {
-    const { item, sections, index, section } = await loadSectionContext(gameKey, guideId, sectionId);
-    const list = [...(section.questions ?? [])];
-    const qIndex = list.findIndex((q) => q.id === questionId);
-    if (qIndex < 0) throw notFound('No se encontró esa pregunta.');
-    const existing = list[qIndex];
-    const next = cleanQuestion(
-      {
-        ...existing,
-        ...payload,
-        id: existing.id,
-        edited: existing.origin === 'ai' ? true : existing.edited === true
-      },
-      { origin: existing.origin || 'manual' }
-    );
-    list[qIndex] = next;
-    sections[index] = { ...section, questions: list };
-    await writeItem({ ...item, sections });
-    return next;
+    return changeSection(gameKey, guideId, sectionId, (section) => {
+      const list = [...(section.questions ?? [])];
+      const qIndex = list.findIndex((q) => q.id === questionId);
+      if (qIndex < 0) throw notFound('No se encontró esa pregunta.');
+      const existing = list[qIndex];
+      const next = cleanQuestion(
+        {
+          ...existing,
+          ...payload,
+          id: existing.id,
+          edited: existing.origin === 'ai' ? true : existing.edited === true
+        },
+        { origin: existing.origin || 'manual' }
+      );
+      list[qIndex] = next;
+      return { section: { ...section, questions: list }, result: next };
+    });
   }
 
   async function deleteQuestion(gameKey, guideId, sectionId, questionId) {
-    const { item, sections, index, section } = await loadSectionContext(gameKey, guideId, sectionId);
-    const list = section.questions ?? [];
-    const filtered = list.filter((q) => q.id !== questionId);
-    if (filtered.length === list.length) throw notFound('No se encontró esa pregunta.');
-    sections[index] = { ...section, questions: filtered };
-    await writeItem({ ...item, sections });
+    await changeSection(gameKey, guideId, sectionId, (section) => {
+      const list = section.questions ?? [];
+      const filtered = list.filter((q) => q.id !== questionId);
+      if (filtered.length === list.length) throw notFound('No se encontró esa pregunta.');
+      return { section: { ...section, questions: filtered } };
+    });
     await updateProgressStore((store) => {
       const current = normalizeEntry(store.games[gameKey]);
       const k = hintKey(sectionId, questionId);
@@ -1020,11 +1090,13 @@ export function createGuides({
 
   async function generateHints(game, guideId, sectionId) {
     if (!ai) throw conflict('La IA no está disponible.');
-    const { item, sections, index, section } = await loadSectionContext(game.key, guideId, sectionId);
+    const { section } = await loadSectionContext(game.key, guideId, sectionId);
+    // La IA tarda: se le pasa el tramo tal como está y el resultado se aplica sobre la versión más reciente, para
+    // no perder preguntas, ediciones o traducciones hechas mientras tanto.
     const generated = await generateSectionHints({ ai, gameName: game.name, section });
-    const keptManual = (section.questions ?? []).filter((q) => q.origin !== 'ai');
-    sections[index] = { ...section, questions: [...keptManual, ...generated] };
-    await writeItem({ ...item, sections });
+    await changeSection(game.key, guideId, sectionId, (latest) => ({
+      section: { ...latest, questions: [...(latest.questions ?? []).filter((q) => q.origin !== 'ai'), ...generated] }
+    }));
     log('info', 'guias', `Pistas armadas con IA para ${game.key} · ${section.title} (${generated.length})`);
     return generated;
   }
@@ -1040,12 +1112,15 @@ export function createGuides({
 
   async function translateGuideSection(game, guideId, sectionId) {
     if (!ai) throw conflict('La IA no está disponible.');
-    const { item, sections, index, section } = await loadSectionContext(game.key, guideId, sectionId);
+    const { section } = await loadSectionContext(game.key, guideId, sectionId);
     if (section.translation) return section.translation;
     const translation = await translateSection({ ai, gameName: game.name, section });
-    sections[index] = { ...section, translation };
-    await writeItem({ ...item, sections });
-    return translation;
+    // Igual que con las pistas: se guarda sobre la versión más reciente del tramo.
+    return changeSection(game.key, guideId, sectionId, (latest) =>
+      latest.translation
+        ? { section: latest, result: latest.translation }
+        : { section: { ...latest, translation }, result: translation }
+    );
   }
 
   async function checkAvailability(

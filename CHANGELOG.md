@@ -1,5 +1,13 @@
 # Registro de cambios
 
+## 0.50.3
+
+**Guías: tildes al importar y cambios simultáneos**
+
+- Al importar guías de texto de más de 64 KB, las letras con tilde ya no se convierten en «�».
+- Armar pistas con IA, traducir un tramo y editar preguntas al mismo tiempo ya no hace perder ninguno de esos cambios.
+- Si una guía cambia mientras se guarda una página o se descarga de Fandom o StrategyWiki, se avisa para volver a intentar en lugar de pisar los cambios.
+
 ## 0.50.2
 
 **Corrección del desplazamiento en Inicio**

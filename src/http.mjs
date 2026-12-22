@@ -34,12 +34,18 @@ export const withStatus = (status, value) => ({ [STATUS]: status, value });
 export const HANDLED = Symbol('respondido');
 
 // Cuerpo JSON de la solicitud: un objeto; si no lo es, 400. Más grande que el límite, 413.
+// Se juntan los bytes y se decodifican una sola vez: un carácter de varios bytes (una «á») puede quedar partido
+// entre dos fragmentos, y decodificar cada fragmento por separado lo convertía en «�».
 export async function readBody(req, limit = 8_000_000) {
-  let text = '';
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    text += chunk;
-    if (text.length > limit) throw tooLarge('Archivo o solicitud demasiado grande.');
+    const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    size += bytes.length;
+    if (size > limit) throw tooLarge('Archivo o solicitud demasiado grande.');
+    chunks.push(bytes);
   }
+  const text = Buffer.concat(chunks).toString('utf8');
   if (!text.trim()) return {};
   let value;
   try {

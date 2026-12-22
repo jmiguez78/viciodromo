@@ -1,7 +1,7 @@
 {
   "name": "viciodromo",
   "productName": "Viciódromo",
-  "version": "0.50.2",
+  "version": "0.50.3",
   "main": "src/electron-main.mjs",
   "private": true,
   "type": "module",
@@ -98,6 +98,7 @@
     "minimatch@>=9 <12": "11.0.18",
     "temp": {
       "rimraf": "6.1.5"
-    }
+    },
+    "plist": "5.2.2"
   }
 }

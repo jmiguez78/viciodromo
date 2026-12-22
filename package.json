@@ -88,7 +88,7 @@
   "dependencies": {
     "electron-updater": "^6.8.11",
     "pdfjs-dist": "^6.5.438",
-    "steam-games-mcp": "0.17.0"
+    "steam-games-mcp": "0.18.0"
   },
   "overrides": {
     "tar@7": "8.1.9",
